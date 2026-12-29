@@ -42,4 +42,3 @@ for(const width of [1366,390,320]){
  await p.close();
 }
 }finally{await browser.close()}
-

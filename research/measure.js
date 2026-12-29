@@ -17,8 +17,12 @@
    if(!ids.has(style)){ids.set(style,styles.length);styles.push(style.split(';'))}
    return [allowed.has(tag)?tag:'span',ids.get(style),[...el.childNodes].map(tree).filter(v=>v!==null)];
  }
- const all=[...document.querySelectorAll('main [data-dil-response],main [data-message-author-role=assistant] .markdown')];
- const picked=all.find(el=>el.querySelector('table'))||all.at(-1);
- if(!picked)return null;
- return {root:tree(picked),styles,properties,unsupported,sourceTables:picked.querySelectorAll('table').length};
+ const selector='main [data-user-message-bubble],main [data-dil-response],main [data-message-author-role=user],main [data-message-author-role=assistant] .markdown';
+ const all=[...document.querySelectorAll(selector)].filter(el=>!el.parentElement.closest(selector)&&el.getClientRects().length);
+ if(!all.length)return null;
+ const roles=all.map(el=>el.matches('[data-user-message-bubble],[data-message-author-role=user]')?'user':'assistant');
+ if(!roles.includes('assistant'))return null;
+ const messages=all.map(tree);
+ const wrapper=styles.push([])-1;
+ return {root:['section',wrapper,messages],roles,styles,properties,unsupported,sourceTables:all.reduce((n,e)=>n+e.querySelectorAll('table').length,0)};
 })()
