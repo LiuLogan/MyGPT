@@ -43,3 +43,9 @@ node research/question.mjs 模拟 390px 手机和 1366px 电脑订阅同一任�
 - 同一测试在距底部 60px 时追加流式文字，滚动位置不变。选中正在生成的文字时，完成事件不替换选区，取消选择后再进行最终排版。测试断言选区保留，不代表系统剪贴板真机验证。
 - node research/question.mjs 模拟同一任务两次断线，分别恢复自由输入和选项；提交前回答请求数为 0。下一道问题不复用旧输入。只在标签页内存保留一个 RPC 问题草稿，不跨整页刷新或进程退出恢复。
 - 后端测试增至 8 项。全部为离线实验，不接管正式服务。
+
+## R1 补充 · 两个独立进程交接
+
+node research/ownership.mjs "codex.exe 绝对路径" --handoff 模拟桌面默认 stdio 与 Lab WebSocket，同一隔离 CODEX_HOME，测试配置 thread_unload_delay_secs=2。可选 --unix 走本机控制套接字。未触碰真实配置。
+
+仅打开第二个线程不会自动释放第一个。跨进程 thread/settings/update 找不到已加载线程，thread/resume 拒绝第二个写入者。非拥有者取消订阅返回 notLoaded。由原客户端显式 thread/unsubscribe，等待卸载后另一端可以 resume 原 ID，模拟模型收到 medium、low 各一次。反向释放并等待后也能接回。两个进程始终在线。此实验没有点击官方界面，未确认图形客户端切走必然取消订阅。默认等待见 https://learn.chatgpt.com/docs/app-server 的 Unsubscribe from a loaded thread。
