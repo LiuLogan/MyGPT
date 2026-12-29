@@ -1058,7 +1058,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
    const follow=following(c);a.textContent='正在思考';a.className='thinking';report('正在思考');
    if(follow)bottom()
  };
- report(model+(resumeId?' · 接续中':' · 已提交'));let done=false,failedBeforeStart=false,terminal=false,question=null;
+ report(model+(resumeId?' · 接续中':' · 已提交'));let done=false,failedBeforeStart=false,terminal=false,question=null,questionPanel=null;
  // The relay emits a heartbeat even when the model is silent. Only abandon the HTTP
  // reader on a stalled mobile connection. Recovery queries the existing id.
  const readerAbort=mobile.matches?new AbortController():null;
@@ -1088,6 +1088,23 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
  if(pending)flushText(!!(m.answer||m.question||m.control==='next'));
  const follow=following(c);
  if(m.control){
+  if(m.control==='prompt'){
+   if(resumeId&&m.text){
+    panel.node.before(render({role:'user',text:m.text}));
+    if(follow)bottom()
+   }
+   continue
+  }
+  if(m.control==='answered'){
+   if(question&&question.qid===m.qid&&question.turn===m.turn){
+    const resolved={...question,active:false,questions:question.questions.map((q,i)=>({...q,answer:m.answers[i]}))};
+    questionPanel.replaceWith(choice(resolved,c));questionPanel=null;question=null;
+    c.button.removeAttribute('data-wait');
+    a.hidden=false;tail=null;thinking();controls();
+    if(follow)bottom()
+   }
+   continue
+  }
   if(m.control==='waiting'){
    c.waiting=m.remaining;controls();continue
   }
@@ -1138,7 +1155,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
   panel.update(m.progress);clearTimeout(pause);
   if(!question&&!tail){a.textContent='';a.className='';report('正在输出');pause=setTimeout(thinking,850)}
  }
- if(m.question){c.button.dataset.wait='true';clearTimeout(pause);question=m.question;a.hidden=true;a.textContent='';a.before(choice(question,c));report('请选择或填写回答')}
+ if(m.question){c.button.dataset.wait='true';clearTimeout(pause);question=m.question;a.hidden=true;a.textContent='';questionPanel=choice(question,c);a.before(questionPanel);report('请选择或填写回答');if(follow)bottom()}
  if(m.delta&&!question){
   clearTimeout(pause);
   if(m.delta.includes('桌面端已接收，正在执行')||m.delta.startsWith('已提交给桌面 Codex')){

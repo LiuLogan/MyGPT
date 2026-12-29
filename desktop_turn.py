@@ -211,6 +211,7 @@ def run(d):
                     answers={q['id']:dict(answers=[a]) for q,a in zip(qs,reply['answers'],strict=True)}
                     p.stdin.write(json.dumps(dict(id=msg['id'],result=dict(answers=answers))).encode()+b'\n')
                     p.stdin.flush()
+                    emit(control='answered',qid='rpc-'+str(msg['id']),turn=turn,answers=reply['answers'])
                     continue
                 # Never approve extra requests on behalf of the desktop user.
                 return emit(error='approval')

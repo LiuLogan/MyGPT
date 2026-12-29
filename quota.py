@@ -65,7 +65,7 @@ def run_one(d):
                         with guard:
                             if event['control'] in ('steered','steer_failed'):
                                 event.update(job.pop('guidance'))
-                            else:
+                            elif event['control']!='answered':
                                 job['mode']=event['control']
                                 if event['control']=='stop_failed':job['stopping']=False
                             job['events'].append(event)
@@ -99,7 +99,10 @@ def reply(d):
     return result
 
 def desktop(d):
-    if d.get('action')=='answer':return reply(d)
+    if d.get('action')=='answer':
+        if d['qid'].startswith('rpc-'):
+            with guard:return reply(d)
+        return reply(d)
     with guard:return dispatch(d)
 
 def dispatch(d):
@@ -108,11 +111,12 @@ def dispatch(d):
         return dict(running=True,id=job['id'],key=job.get('threadKey',job['key']))
     if d.get('action')=='start':
         if d['revision'].startswith('fork:'):return dict(error='denied')
+        original=d['text']
         try:relay_files.attach(d)
         except (KeyError,ValueError,OSError,TypeError):return dict(error='attachment')
         if job.get('running') or d['id']==job.get('id'):return dict(error='busy')
         job.clear()
-        job.update(step=0,pending=[],received={},id=d['id'],key=d['key'],running=True,text='',questions=[],events=[],effort=d['effort'],model=d['model'],mode='starting',creating=d['revision']=='new')
+        job.update(step=0,pending=[],received={},id=d['id'],key=d['key'],running=True,text='',questions=[],events=[dict(control='prompt',text=original)],effort=d['effort'],model=d['model'],mode='starting',creating=d['revision']=='new')
         threading.Thread(target=execute,args=(d,),daemon=True).start()
         return dict(started=True)
     if d.get('id')!=job.get('id'):return dict(error='disconnected')

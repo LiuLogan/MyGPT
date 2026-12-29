@@ -8,6 +8,35 @@ from aiohttp.test_utils import TestClient,TestServer
 import binding,header,quota
 
 class Handoff(IsolatedAsyncioTestCase):
+    def test_prompt_replay_omits_local_attachment_paths(self):
+        def attach(d):
+            d['text']+=' [private attachment path]'
+        start=dict(id='a'*36,action='start',key='b'*64,revision='v1',
+                   text='Original prompt',model='sample',effort='medium')
+        with patch.object(quota,'job',{}),patch.object(quota.relay_files,'attach',attach),patch.object(quota.threading,'Thread'):
+            self.assertTrue(quota.desktop(start)['started'])
+            self.assertNotIn('text',quota.desktop(dict(action='current')))
+            read=dict(action='read',id=start['id'],offset=0,eventIndex=0)
+            expected=dict(control='prompt',text='Original prompt',delta='')
+            self.assertEqual(quota.desktop(read),expected)
+            self.assertEqual(quota.desktop(read),expected)
+            self.assertEqual(quota.desktop(dict(read,eventIndex=1)),dict(delta=''))
+
+    def test_same_question_two_devices(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from io import BytesIO
+        import json
+        stream=BytesIO()
+        card=dict(qid='rpc-1',turn='turn1',questions=[{}])
+        job=dict(input=stream,key='thread',questions=[card],running=True)
+        def submit(value):
+            return quota.desktop(dict(action='answer',key='thread',turn='turn1',qid='rpc-1',answers=[value]))
+        with patch.object(quota,'job',job),patch.object(quota,'answered',set()),ThreadPoolExecutor(2) as pool:
+            results=list(pool.map(submit,['one','two']))
+            self.assertEqual(results.count({'sent':True}),1)
+            self.assertEqual(results.count({'error':'expired'}),1)
+            self.assertIn(json.loads(stream.getvalue())['answers'],[['one'],['two']])
+
     async def test_attach(self):
         job_id='a'*36
         key='b'*64
