@@ -6,6 +6,25 @@ from aiohttp.test_utils import TestClient,TestServer
 import header,binding
 
 class TestBinding(unittest.IsolatedAsyncioTestCase):
+    async def test_owner(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(binding,'root',Path(d)):
+            app=header.web.Application()
+            app.router.add_route('*','/{path:.*}',header.handle)
+            marker=Path(d)/'legacy'
+            marker.write_text('a'*32)
+            async with TestClient(TestServer(app)) as c:
+                h={'Host':'localhost','Cookie':'__Host-codex-trial='+'x'*43}
+                with patch('binding.legacy_valid',return_value=False):
+                    self.assertFalse((await c.get('/',headers=h)).cookies)
+                with patch('binding.legacy_valid',return_value=True):
+                    r=await c.get('/',headers=h)
+                self.assertFalse(marker.exists())
+                raw=r.cookies[binding.cookie].value
+                with patch('binding.time.time',return_value=10**10):
+                    self.assertTrue(binding.valid('session',raw))
+                binding.revoke()
+                self.assertFalse(binding.valid('session',raw))
+
     async def test_lifecycle(self):
         with tempfile.TemporaryDirectory() as d, patch.object(binding,'root',Path(d)):
             binding.save('pair','x'*43,900)

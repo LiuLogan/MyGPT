@@ -3,7 +3,7 @@ import re, asyncio, json, secrets, sys, time
 from pathlib import Path
 from aiohttp import web
 
-from binding import access
+from binding import access, refresh_browser
 host=sys.argv[1] if __name__=='__main__' else 'localhost'
 origin='https://'+host
 models=json.loads(Path(__file__).with_name('catalog.json').read_text(encoding='utf8'))
@@ -143,7 +143,9 @@ async def handle(req):
         nonce=secrets.token_urlsafe(20)
         headers['Content-Security-Policy']=f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
         html=Path(__file__).with_name('live.html').read_text(encoding='utf-8-sig')
-        return web.Response(text=html.replace('NONCE_VALUE',nonce),content_type='text/html',headers=headers)
+        page=web.Response(text=html.replace('NONCE_VALUE',nonce),content_type='text/html',headers=headers)
+        await refresh_browser(req,page,host)
+        return page
     response=await access(req,path,origin,headers)
     if response is not None:return response
     history=re.fullmatch(r'/history/(index|[0-9a-f]{64})(?:/(live|[0-9a-f]{32}))?',path)

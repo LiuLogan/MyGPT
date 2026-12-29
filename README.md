@@ -18,3 +18,7 @@
 - 移动目录或更新后重新运行安装脚本并重新登录 Windows。禁用自启可在 shell:startup 删除 Codex Relay.lnk 后注销。解绑先执行 python launch.py revoke。关闭公网路径需在对应 WSL 发行版单独取消该路径，避免清空其他服务。
 - Windows 执行 python -m compileall -q -x node_modules . 和 node --check client.cjs。安装后在项目根目录执行 wsl -d OwuMobile -u codexrelay -e /opt/codex-relay/env/bin/python -B test_binding.py（替换发行版名）。此测试只使用临时授权目录。
 - 实现依赖 Codex App Server 协议和当前用户 .codex/thread_history_1.sqlite 结构。跨版本迁移后检查历史、模型和新消息。公网转发依赖 Tailscale 的 DNS 和 Funnel 权限。
+
+## 现有机主浏览器迁移
+
+本机常驻版使用 config.local.json 中的 19468 端口。仅当本机预置 legacy 标记且旧服务实例和原浏览器授权均验证通过时，访问 Lab 首页才会一次性换发长期绑定，并清除旧试用 Cookie。长期绑定无服务端时限，浏览器 Cookie 每次访问首页续期 365 天。退出、撤销或重新配对会使它失效。新设备默认仍为 12 小时。上线用户管理时须撤销迁移授权。
