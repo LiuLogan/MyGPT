@@ -143,7 +143,33 @@ form.dragging{outline:2px dashed var(--accent)}
  #send,#stop{margin-left:auto}
  #queueHint{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
  #steer,#queue{flex:none;min-height:44px}
- #exit{display:block;width:100%;margin:8px auto;min-height:44px}
+ #exit{display:block;width:100%;margin:24px auto 8px;min-height:44px;border-top:1px solid var(--line);border-radius:0;color:var(--muted)}
+ nav{display:flex;flex-direction:column;max-height:var(--visible,100dvh)}
+ nav>*{flex:none}
+ nav #close{align-self:flex-end}
+ nav #history{min-height:92px;overflow:auto;flex:1 0 92px}
+ nav #computers{order:0}
+ #newWork{order:-1;width:calc(100% - 48px);height:44px}
+ nav #close{order:-2;margin-bottom:-44px}
+ #joinJob{order:-1;color:var(--accent);background:var(--bg)}
+ #files{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
+ #files button{flex:none;max-width:78%;height:42px;padding:4px 9px}
+ #files .clip-thumb{width:34px;height:32px;flex:none}
+ #files .file-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+ #attachmentHint{line-height:16px}
+ body.compact{
+  footer{max-height:65%;padding-bottom:max(4px,env(safe-area-inset-bottom))}
+  #files{scrollbar-width:none}
+  #status{max-height:36px}
+  form:has(#files button) textarea{max-height:44px}
+  #files button{height:38px}
+  #files:not(:empty)+#attachmentHint{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+  #directory{max-height:28px;line-height:18px}
+  #exit{margin:6px auto}
+  nav small{margin:4px}
+  #computers{margin:0;padding:0}
+ }
+
  #previous{bottom:calc(var(--composer,125px) + 55px)}
  #jump{bottom:calc(var(--composer,125px) + 8px)}
  #messages pre,#messages table{max-width:100%;overflow:auto}
@@ -409,7 +435,7 @@ const pageTitle=document.querySelector('header strong'),desktopTitle=pageTitle.t
 function mobileLayout(){
  const use=mobile.matches;
  const exit=$('exit'),reset=$('reset');
- if(use)$('newWork').before(exit);else reset.after(exit);
+ if(use)document.querySelector('nav').append(exit);else reset.after(exit);
  reset.textContent=use?'＋':'新对话';reset.setAttribute('aria-label','新对话');
  box.rows=use?1:2;
  box.placeholder=use?'输入消息…':'输入消息，Shift + Enter 换行';
@@ -417,6 +443,7 @@ function mobileLayout(){
 }
 function resizeViewport(){
  const v=window.visualViewport;
+ document.body.classList.toggle('compact',mobile.matches&&(v?.height||innerHeight)<=480);
  if(!mobile.matches||!v||v.scale!==1){document.body.style.removeProperty('--visible');return}
  const stick=near();
  document.body.style.setProperty('--visible',Math.round(v.height)+'px');
@@ -452,8 +479,8 @@ function controls(){
  $('send').disabled=busy||!ready||!sel.value
 }
 function lock(v){busy=v;sel.disabled=!ready;controls()}
-function jobRequest(action,id,extra={}){
- return fetch(base+action,{method:'POST',headers:{'Content-Type':'application/json','X-Codex-Intent':'desktop-turn'},body:JSON.stringify({id,...extra})})
+function jobRequest(action,id,extra={},signal){
+ return fetch(base+action,{signal,method:'POST',headers:{'Content-Type':'application/json','X-Codex-Intent':'desktop-turn'},body:JSON.stringify({id,...extra})})
 }
 async function followUp(action){
  const c=active,text=box.value;
@@ -538,6 +565,8 @@ function displayFiles(){
  active?.node.querySelectorAll('.prompt').forEach(p=>p.refreshFiles?.());
  for(const f of attachments(active)){
   const b=el('button',f.name+' · '+(f.token?sizeLabel(f.size):f.error?'失败':'上传中')+' ×');
+  if(mobile.matches)b.replaceChildren(el('span',f.name),document.createTextNode(' · '+(f.token?sizeLabel(f.size):f.error?'失败':'上传中')+' ×'));
+  if(mobile.matches)b.firstChild.className='file-name';
   if(f.preview)b.prepend(thumb(f));
   b.type='button';b.title='移除此附件';b.onclick=()=>{
    const items=attachments(active);items.splice(items.indexOf(f),1);if(f.preview)URL.revokeObjectURL(f.preview);displayFiles()
@@ -1030,13 +1059,23 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
    if(follow)bottom()
  };
  report(model+(resumeId?' · 接续中':' · 已提交'));let done=false,failedBeforeStart=false,terminal=false,question=null;
+ // The relay emits a heartbeat even when the model is silent. Only abandon the HTTP
+ // reader on a stalled mobile connection. Recovery queries the existing id.
+ const readerAbort=mobile.matches?new AbortController():null;
+ let idleTimer;
+ function heartbeat(){
+  if(!readerAbort)return;
+  clearTimeout(idleTimer);
+  idleTimer=setTimeout(()=>readerAbort.abort(),25000)
+ }
  try{
- const res=resumeId?await jobRequest('resume',resumeId):await fetch(base+'work',{method:'POST',headers:{'Content-Type':'application/json','X-Codex-Intent':'desktop-turn'},body:JSON.stringify({key:c.project||c.id,revision:fork?'fork:'+c.revision:c.revision,attachments:attached.map(f=>f.token),id:c.jobId,text,model,effort:level,confirm:'desktop-turn'})});
+ heartbeat();
+ const res=resumeId?await jobRequest('resume',resumeId,{},readerAbort?.signal):await fetch(base+'work',{signal:readerAbort?.signal,method:'POST',headers:{'Content-Type':'application/json','X-Codex-Intent':'desktop-turn'},body:JSON.stringify({key:c.project||c.id,revision:fork?'fork:'+c.revision:c.revision,attachments:attached.map(f=>f.token),id:c.jobId,text,model,effort:level,confirm:'desktop-turn'})});
  if(!res.ok)failedBeforeStart=[400,401,403,409,422,429].includes(res.status);
  if(!res.ok)throw Error(({401:'授权已过期',403:'当前浏览器未获本机授权',409:'有正在处理的请求',422:'临时附件已失效，请重新上传',429:'已达到本次试用上限'})[res.status]||'未能提交');
  if(attached.length){pendingFiles.set(c.id,attachments(c).filter(f=>!attached.includes(f)));if(active===c)displayFiles()}
  const stream=res.body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
- while(true){const part=await stream.read();if(part.done)break;buffer+=part.value;let n;
+ while(true){const part=await stream.read();if(part.done)break;heartbeat();buffer+=part.value;let n;
  while((n=buffer.indexOf('\n'))>=0){
  const m=JSON.parse(buffer.slice(0,n));buffer=buffer.slice(n+1);
  // Idle heartbeats and text fragments need no synchronous layout reads.
@@ -1135,7 +1174,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
  if(follow)bottom()
  }}
  if(!done)throw Error('连接中断，发送结果未确认');
- }catch(err){flushText();if(!done){a.hidden=false;if(a.className==='thinking')a.textContent='';a.className='';report(err.message);if(failedBeforeStart){
+ }catch(err){if(readerAbort?.signal.aborted)err=Error('连接长时间无响应，正在核对原任务');flushText();if(!done){a.hidden=false;if(a.className==='thinking')a.textContent='';a.className='';report(err.message);if(failedBeforeStart){
     const followError=following(c);
     if(attached.length){pendingFiles.set(c.id,[...new Set([...attached,...attachments(c)])]);if(c===active)displayFiles()}
     if(c===active?!box.value:!c.draft){
@@ -1159,7 +1198,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
     a.append(el('p',err.message+'。未自动重发，请先核对记录。'));
     if(!c.history){if(c===active){if(!box.value)box.value=text}else if(!c.draft)c.draft=text}
    }}}
- finally{flushText(true);clearTimeout(pause);if(c.history){
+ finally{clearTimeout(idleTimer);flushText(true);clearTimeout(pause);if(c.history){
   if(done||failedBeforeStart||terminal)sessionStorage.removeItem('labPending');
   else setTimeout(()=>recoverTask(false),1800);
   c.button.removeAttribute('data-running');c.jobId=null;pendingDesktop=null;c.finish();
@@ -1171,7 +1210,7 @@ async function recoverTask(reload){
  const id=sessionStorage.getItem('labPending');
  if(!id||busy||!navigator.onLine)return;
  try{
-  const res=await jobRequest('status',id);
+  const res=await jobRequest('status',id,{},mobile.matches?AbortSignal.timeout(12000):undefined);
   if(!res.ok)throw Error();
   const state=await res.json();
   if(sessionStorage.getItem('labPending')!==id||busy)return;
@@ -1187,7 +1226,7 @@ async function recoverTask(reload){
    return
   }
   if(!reload&&active?.id!==state.key){button.dataset.running='true';statusEl.textContent='其他对话正在运行，重新打开页面可恢复';return}
-  const c={id:state.key,revision:'resuming',button,node:el('div'),history:true,status:'恢复运行中任务…',model:state.model,effort:state.effort,draft:active?.id===state.key?box.value:'',top:null};
+  const c={id:state.key,revision:'resuming',button,node:el('div'),history:true,status:'恢复运行中任务…',model:state.model,effort:state.effort,draft:active?.id===state.key?box.value:(drafts.get(state.key)||''),top:null};
   c.node.append(el('small',button.textContent+' · 已接续原任务'));
   button.onclick=()=>openHistory({key:state.key,title:button.textContent},button);
   displayHistory(c,button);await sendMessage('',true,id)
@@ -1215,8 +1254,13 @@ async function discover(){
   };
  }catch{}finally{checking=false}
 }
-window.addEventListener('online',()=>{if(sessionStorage.getItem('labPending'))recoverTask(false);else discover()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)discover()});
+function wake(){
+ if(document.hidden||!ready||busy)return;
+ if(sessionStorage.getItem('labPending'))recoverTask(false);
+ else discover()
+}
+window.addEventListener('online',wake);
+document.addEventListener('visibilitychange',()=>{if(mobile.matches)wake()});
 $('toggle').addEventListener('click',()=>{if(document.body.classList.contains('open'))discover()});
 window.addEventListener('pagehide',()=>{cacheEpoch++;recent.clear();drafts.clear();msgs.replaceChildren();box.value=''});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 // Fetch the last conversation alongside the model catalog and index. No stored message content.
