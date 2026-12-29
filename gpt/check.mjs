@@ -36,7 +36,7 @@ try{
   }
   historyReady();
   await page.waitForSelector('main [data-role=assistant]');
-  const measure=()=>page.evaluate(()=>({turns:document.querySelectorAll('main [data-role]').length,tables:document.querySelectorAll('main table').length,overflow:document.body.scrollWidth>innerWidth,hash:!!location.hash}));
+  const measure=()=>page.evaluate(()=>({turns:document.querySelectorAll('main [data-role]').length,graphics:document.querySelectorAll('main .graphic img').length,tables:document.querySelectorAll('main table').length,overflow:document.body.scrollWidth>innerWidth,hash:!!location.hash}));
   const m=await measure();console.log(width,m);assert(!m.overflow&&!m.hash);
   if(!real){
    assert(await draft.evaluate(el=>el===document.activeElement&&el.selectionStart===el.value.length-1&&el.getBoundingClientRect().bottom<=innerHeight));

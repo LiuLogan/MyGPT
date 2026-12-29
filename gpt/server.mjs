@@ -16,18 +16,27 @@ export async function source(key){
  return JSON.parse(stdout);
 }
 const paths=new Map([['/','gpt/index.html'],['/ui.mjs','gpt/ui.mjs'],['/cache.mjs','research/cache.mjs'],['/replay.mjs','research/replay.mjs'],['/style.css','gpt/style.css']]);
+paths.set('/diagram.html','gpt/diagram.html');
+paths.set('/diagram.js','gpt/diagram.js');
+paths.set('/mermaid.js','gpt/node_modules/mermaid/dist/mermaid.min.js');
 export async function start(read=source,port=0){
  const token=randomBytes(32).toString('base64url'),pending=new Map();
+ let mermaidGzip;
  let origin;
  const server=http.createServer(async(req,res)=>{
   const send=(code,body='',type='text/plain')=>{
-   res.writeHead(code,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'Content-Encoding':'gzip'});
-   res.end(gzipSync(body))
+   const diagram=req.url==='/diagram.html';
+   res.writeHead(code,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; img-src data:; frame-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; " + (diagram?"connect-src 'none'; frame-ancestors 'self'; sandbox allow-scripts;":"connect-src 'self'; frame-ancestors 'none';")+" base-uri 'none'; form-action 'none'",'Content-Encoding':'gzip'});
+   if(req.url==='/mermaid.js'&&code===200){
+    mermaidGzip??=gzipSync(body);
+    res.end(mermaidGzip)
+   }else res.end(gzipSync(body))
   };
   if(req.headers.host!==origin?.slice(7)||req.method!=='GET')return send(403);
   const path=req.url;
   try{
-   if(paths.has(path))return send(200,readFileSync(root+paths.get(path)),path==='/'?'text/html':path.endsWith('.css')?'text/css':'text/javascript');
+   if(path==='/mermaid.js'&&mermaidGzip)return send(200,'','text/javascript');
+   if(paths.has(path))return send(200,readFileSync(root+paths.get(path)),path==='/'||path==='/diagram.html'?'text/html':path.endsWith('.css')?'text/css':'text/javascript');
    if(req.headers.authorization!=='Bearer '+token)return send(401);
    const key=path.match(/^\/history\/(index|[a-f0-9]{64})$/)?.[1];
    if(!key)return send(404);

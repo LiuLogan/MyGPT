@@ -42,3 +42,8 @@ main .copy{display:block;margin-left:auto;font-size:13px;color:var(--muted)}
  header{padding:0 4px}#tip{font-size:11px}
 }
 #listInfo{padding:0 10px 8px;color:var(--muted)}
+main .graphic{display:block;max-width:100%;margin:8px 0}
+main .graphic img{display:block;max-width:100%;height:auto;border-radius:8px}
+main .graphic button{display:block;margin-left:auto;color:var(--muted);font-size:13px}
+main .diagram{display:block;width:100%;height:1px;border:0}
+main details summary{color:var(--muted);cursor:pointer;padding:8px 0}

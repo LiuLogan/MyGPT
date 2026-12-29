@@ -36,6 +36,7 @@ function switchDraft(key){
  draft.value=value;edit();draft.setSelectionRange(start,end);draft.scrollTop=top
 }
 function eraseDrafts(){
+ visibleDiagrams.disconnect();
  drafts.clear();draft.value='';copyVersion++;$('footer').hidden=true
 }
 function sidebar(open){
@@ -61,7 +62,37 @@ async function get(key,signal){
  if(!r.ok)throw Error();
  return r.json()
 }
+const visibleDiagrams=new IntersectionObserver(entries=>{
+ for(const {target,isIntersecting} of entries){
+  if(!isIntersecting||!target.isConnected)continue;
+  visibleDiagrams.unobserve(target);
+  diagram(target,target.previousElementSibling)
+ }
+},{root:main,rootMargin:'400px'});
+function diagram(pre,copyButton){
+ const raw=pre.textContent;
+ if(!raw||raw.length>20000||/^\s*---|%%\s*\{|^\s*click\s/im.test(raw))return;
+ const frame=document.createElement('iframe'),label=document.createElement('small');
+ frame.sandbox='allow-scripts';frame.src='/diagram.html';frame.title='Mermaid 图表';
+ frame.className='diagram';label.textContent='正在绘制 Mermaid…';
+ pre.before(frame,label);
+ const stop=()=>{clearTimeout(timer);window.removeEventListener('message',receive);observer.disconnect()};
+ const fail=()=>{stop();frame.remove();label.textContent='图表未能绘制，已保留源码。'};
+ const timer=setTimeout(fail,12000);
+ const observer=new MutationObserver(()=>{if(!frame.isConnected)stop()});
+ observer.observe(main,{childList:true});
+ function receive(e){
+  if(e.source!==frame.contentWindow||e.origin!=='null')return;
+  if(e.data==='ready'){frame.contentWindow.postMessage(raw,'*');return}
+  if(!Number.isFinite(e.data)||e.data<=0)return fail();
+  stop();label.remove();frame.style.height=Math.min(680,Math.ceil(e.data)+8)+'px';
+  const details=document.createElement('details'),summary=document.createElement('summary');
+  summary.textContent='Mermaid 源码';frame.after(details);details.append(summary,copyButton,pre)
+ }
+ window.addEventListener('message',receive)
+}
 function decorate(packet){
+ visibleDiagrams.disconnect();
  const messages=main.firstElementChild.children;
  for(let i=0;i<messages.length;i++)messages[i].dataset.role=packet.roles[i];
  for(const code of main.querySelectorAll('pre')){
@@ -71,7 +102,7 @@ function decorate(packet){
    catch{const range=document.createRange();range.selectNodeContents(code);getSelection().removeAllRanges();getSelection().addRange(range);b.textContent='已选中，请复制'}
    setTimeout(()=>b.textContent='复制代码',1800)
   };
-  code.before(b)
+  code.before(b);if(code.dataset.diagram)visibleDiagrams.observe(code)
  }
  const missing=packet.unsupported||{};
  $('#tip').textContent=(Object.keys(missing).length?'部分图形、附件或控件未转发。':'')+'仅显示官方网页已加载部分。'
@@ -82,7 +113,7 @@ function openChat(key,title){
  const same=active===key;
  switchDraft(key);$('h1').textContent=title;$('#refresh').hidden=!key;
  $('#home').toggleAttribute('aria-current',!key);
- if(!same)$('#tip').textContent='';
+ if(!same){visibleDiagrams.disconnect();$('#tip').textContent=''}
  for(const b of $('#list').children)b.toggleAttribute('aria-current',b.dataset.key===key);
  if(small.matches)sidebar(false);
  if(!key){
