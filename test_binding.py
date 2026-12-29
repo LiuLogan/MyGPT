@@ -6,6 +6,14 @@ from aiohttp.test_utils import TestClient,TestServer
 import header,binding
 
 class TestBinding(unittest.IsolatedAsyncioTestCase):
+    def test_nodes(self):
+        host='pc.example.ts.net'
+        self.assertTrue(header.node_list([],host)[0]['local'])
+        self.assertEqual(len(header.node_list([dict(name='work',host='two.example.ts.net')],host)),2)
+        for bad in ['evil.invalid','two.example.ts.net/a','user@two.example.ts.net','two.example.ts.net?x']:
+            with self.assertRaises(ValueError):
+                header.node_list([dict(name='x',host=bad)],host)
+
     async def test_independent(self):
         with tempfile.TemporaryDirectory() as d, patch.object(binding,'root',Path(d)):
             binding.save('session','existing',None)

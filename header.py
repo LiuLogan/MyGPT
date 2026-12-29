@@ -7,6 +7,21 @@ from binding import access, refresh_browser
 host=sys.argv[1] if __name__=='__main__' else 'localhost'
 origin='https://'+host
 models=json.loads(Path(__file__).with_name('catalog.json').read_text(encoding='utf8'))
+def node_list(items,local):
+    # Public hostnames only, never relay credentials between computers.
+    result=[]
+    for entry in items:
+        target=entry['host']
+        if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,62}\.[a-z0-9-]{1,63}\.ts\.net',target):
+            raise ValueError('Expected a Tailscale DNS name')
+        if not isinstance(entry['name'],str) or not 1<=len(entry['name'])<=40:
+            raise ValueError('Invalid computer name')
+        if any(n['host']==target for n in result):raise ValueError('Duplicate computer')
+        result.append(dict(name=entry['name'],host=target,local=target==local))
+    if not any(n['local'] for n in result):result.insert(0,dict(name='本地电脑',host=local,local=True))
+    return result
+
+nodes=node_list(json.loads(sys.argv[3]) if __name__=='__main__' and len(sys.argv)>3 else [],host)
 lock=asyncio.Lock()
 cached={}
 until=0
@@ -180,6 +195,7 @@ async def handle(req):
             return web.json_response(await work_rpc(dict(action='answer',key=d['key'],turn=d['turn'],qid=d['qid'],answers=d['answers'])),headers=headers)
         return await work(req,headers,models)
     if req.method!='GET':raise web.HTTPNotFound()
+    if path=='/nodes':return web.json_response(nodes,headers=headers)
     if path=='/models':return web.json_response(models,headers=headers)
     if path=='/quota':return web.json_response(await quota(),headers=headers)
     if not history:raise web.HTTPNotFound()

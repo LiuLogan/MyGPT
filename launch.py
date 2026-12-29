@@ -50,7 +50,7 @@ def supervise():
                 continue
             logging.info('Starting Codex relay on %s',port)
             with (state/'host.log').open('wb') as err:
-                rc=sp.call([str(Path(sys.executable).with_name('python.exe')),'-X','utf8','host.py',name,port],
+                rc=sp.call([str(Path(sys.executable).with_name('python.exe')),'-X','utf8','host.py',name,port,json.dumps(cfg.get('nodes',[]),separators=(',',':'))],
                     cwd=root,creationflags=flags,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=err)
             logging.warning('Host exited %s',rc)
         except Exception:logging.exception('Waiting for dependencies')
