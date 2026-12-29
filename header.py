@@ -3,7 +3,7 @@ import re, asyncio, json, secrets, sys, time
 from pathlib import Path
 from aiohttp import web
 
-from binding import access, refresh_browser
+from binding import access, refresh_browser, cookie, grant
 host=sys.argv[1] if __name__=='__main__' else 'localhost'
 origin='https://'+host
 models=json.loads(Path(__file__).with_name('catalog.json').read_text(encoding='utf8'))
@@ -79,6 +79,7 @@ async def stream_job(req,headers,job_id):
     event_index=0
     while True:
         await asyncio.sleep(.35)
+        if not grant(req.cookies.get(cookie)):break
         event=await work_rpc(dict(action='read',id=job_id,offset=offset,eventIndex=event_index))
         if 'question' in event or 'progress' in event or 'control' in event:event_index+=1
         if event.get('control')=='next':offset=0
@@ -195,6 +196,7 @@ async def handle(req):
             return web.json_response(await work_rpc(dict(action='answer',key=d['key'],turn=d['turn'],qid=d['qid'],answers=d['answers'])),headers=headers)
         return await work(req,headers,models)
     if req.method!='GET':raise web.HTTPNotFound()
+    if path=='/current':return web.json_response(await work_rpc(dict(action='current')),headers=headers)
     if path=='/nodes':return web.json_response(nodes,headers=headers)
     if path=='/models':return web.json_response(models,headers=headers)
     if path=='/quota':return web.json_response(await quota(),headers=headers)

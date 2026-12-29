@@ -103,18 +103,21 @@ def desktop(d):
     with guard:return dispatch(d)
 
 def dispatch(d):
+    if d.get('action')=='current':
+        if not job.get('running'):return dict(running=False)
+        return dict(running=True,id=job['id'],key=job.get('threadKey',job['key']))
     if d.get('action')=='start':
         if d['revision'].startswith('fork:'):return dict(error='denied')
         try:relay_files.attach(d)
         except (KeyError,ValueError,OSError,TypeError):return dict(error='attachment')
         if job.get('running') or d['id']==job.get('id'):return dict(error='busy')
         job.clear()
-        job.update(step=0,pending=[],received={},id=d['id'],key=d['key'],running=True,text='',questions=[],events=[],model=d['model'],mode='starting',creating=d['revision']=='new')
+        job.update(step=0,pending=[],received={},id=d['id'],key=d['key'],running=True,text='',questions=[],events=[],effort=d['effort'],model=d['model'],mode='starting',creating=d['revision']=='new')
         threading.Thread(target=execute,args=(d,),daemon=True).start()
         return dict(started=True)
     if d.get('id')!=job.get('id'):return dict(error='disconnected')
     if d.get('action')=='status':
-        return dict(running=job['running'],key=job.get('threadKey',job['key']),model=job['model'],creating=job.get('creating'),mode=job['mode'],unsent=job.get('final',{}).get('unsent',[]))
+        return dict(running=job['running'],key=job.get('threadKey',job['key']),model=job['model'],effort=job.get('effort'),creating=job.get('creating'),mode=job['mode'],unsent=job.get('final',{}).get('unsent',[]))
     action=d.get('action')
     if action in ('queue','steer','stop'):
         token=d.get('messageId')

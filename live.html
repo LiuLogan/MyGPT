@@ -122,7 +122,7 @@ form.dragging{outline:2px dashed var(--accent)}
 #computers strong{color:var(--accent)}
 #computers a:hover{background:var(--bg)}
 </style>
-<div id="shade"></div><nav aria-label="对话列表"><button id="close" aria-label="收起侧栏">×</button><div id="computers" hidden></div><button id="newWork" disabled>＋ 新建工作对话</button><div id="unsent"></div><small>本机 Codex <button id="reloadHistory" aria-label="刷新历史对话">↻</button></small><div id="history"></div></nav>
+<div id="shade"></div><nav aria-label="对话列表"><button id="close" aria-label="收起侧栏">×</button><div id="computers" hidden></div><button id="newWork" disabled>＋ 新建工作对话</button><button id="joinJob" hidden>接续正在运行的任务</button><div id="unsent"></div><small>本机 Codex <button id="reloadHistory" aria-label="刷新历史对话">↻</button></small><div id="history"></div></nav>
 <dialog id="projectDialog"><strong>选择工作目录</strong><p>默认使用独立目录。也可选择已有项目，Codex 可在其中修改文件、执行命令。</p><div id="projects"></div><button id="dismiss">取消</button></dialog><header><div><button id="toggle" aria-label="切换侧栏">☰</button><strong>Codex · 实验版</strong><small id="mode">本地电脑</small><span id="quota" role="button" tabindex="0" title="点击更新剩余额度" aria-label="点击更新 Codex 剩余额度">
 <label>5 小时<progress id="q300" aria-label="5 小时剩余额度" max="100" value="0"></progress><b>—</b></label>
 <label>本周<progress id="q10080" aria-label="每周剩余额度" max="100" value="0"></progress><b>—</b></label>
@@ -935,12 +935,13 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
  const attached=keepDraft?selectedFiles:attachments(c).slice();
  if(attached.some(f=>!f.token)){statusEl.textContent=attached.some(f=>f.error)?'请重试或移除失败的附件':'请等待文件上传完成';return false}
  if(c.history){
+  $('joinJob').hidden=true;
   c.button.removeAttribute('data-wait');pendingDesktop=c;c.jobId=resumeId||crypto.randomUUID();c.jobMode='starting';c.step=0;c.guiding=null;c.waiting=0;
   sessionStorage.setItem('labPending',c.jobId);c.button.dataset.running='true';
   c.finished=new Promise(resolve=>c.finish=resolve);
  }
  const report=t=>{c.status=t;if(c===active)statusEl.textContent=t};
- if(c.button.textContent==='新对话')c.button.textContent=text.trim().slice(0,42);
+ if(!resumeId&&c.button.textContent==='新对话')c.button.textContent=text.trim().slice(0,42);
  lock(true);if(!keepDraft){box.value='';box.focus()}
  const sent=render({role:'user',text:text+attached.map(f=>'\n📎 '+f.name).join('')});for(const f of attached)if(f.preview)sent.append(thumb(f));if(!resumeId)add(sent);let a=el('article','等待回复…');a.style.whiteSpace='pre-wrap';add(a);
  let panel=activityPanel();a.before(panel.node);
@@ -1136,13 +1137,37 @@ async function recoverTask(reload){
    return
   }
   if(!reload&&active?.id!==state.key){button.dataset.running='true';statusEl.textContent='其他对话正在运行，重新打开页面可恢复';return}
-  const c={id:state.key,revision:'resuming',button,node:el('div'),history:true,status:'恢复运行中任务…',model:state.model,draft:active?.id===state.key?box.value:'',top:null};
+  const c={id:state.key,revision:'resuming',button,node:el('div'),history:true,status:'恢复运行中任务…',model:state.model,effort:state.effort,draft:active?.id===state.key?box.value:'',top:null};
   c.node.append(el('small',button.textContent+' · 正在恢复，本轮不会重发'));
   button.onclick=()=>openHistory({key:state.key,title:button.textContent},button);
   displayHistory(c,button);await sendMessage('',true,id)
  }catch{statusEl.textContent='网络中断，请恢复连接后刷新。不会自动重发'}
 }
-window.addEventListener('online',()=>recoverTask(false));
+// Discover, then explicitly attach. This path must never submit a new turn.
+let checking=false;
+async function discover(){
+ if(checking||!ready||!navigator.onLine||document.hidden)return;
+ const btn=$('joinJob');btn.hidden=true;
+ if(busy)return;
+ checking=true;
+ try{
+  const r=await fetch(base+'current',{cache:'no-store',signal:AbortSignal.timeout(6000)});
+  if(!r.ok)return;
+  const task=await r.json();
+  if(!task.running||busy||!task.id)return;
+  btn.textContent='接续正在运行的任务';
+  btn.hidden=false;
+  btn.onclick=async()=>{
+   if(busy)return;
+   btn.hidden=true;
+   sessionStorage.setItem('labPending',task.id);
+   await recoverTask(true)
+  };
+ }catch{}finally{checking=false}
+}
+window.addEventListener('online',()=>{if(sessionStorage.getItem('labPending'))recoverTask(false);else discover()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)discover()});
+$('toggle').addEventListener('click',()=>{if(document.body.classList.contains('open'))discover()});
 window.addEventListener('pagehide',()=>{cacheEpoch++;recent.clear();drafts.clear();msgs.replaceChildren();box.value=''});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 // Fetch the last conversation alongside the model catalog and index. No stored message content.
 const lastKey=sessionStorage.getItem('labChat');
@@ -1157,7 +1182,7 @@ catalog.then(async r=>{
  levels.set(id,info.levels||['low']);sel.add(new Option(info.name||info,id))
  }
  if([...sel.options].some(o=>o.value==='gpt-5.6-luna'))sel.value='gpt-5.6-luna';
- ready=true;lock(false);sidebar(!mobile.matches);
+ ready=true;lock(false);sidebar(!mobile.matches);discover();
  fetch(base+'nodes',{cache:'no-store'}).then(r=>r.ok?r.json():[]).then(items=>{
    const panel=$('computers');
    if(items.length<2)return;
