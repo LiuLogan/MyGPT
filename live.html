@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
 <title>Codex · 对话试用</title>
 <style nonce="NONCE_VALUE">
 :root{color-scheme:light dark;--bg:#fff;--fg:#202422;--muted:#646d69;--soft:#f1f4f3;--line:#e6eae8;--accent:#006b56}
@@ -121,6 +121,34 @@ form.dragging{outline:2px dashed var(--accent)}
 #computers a,#computers strong{display:block;color:inherit;padding:10px;text-decoration:none;overflow-wrap:anywhere}
 #computers strong{color:var(--accent)}
 #computers a:hover{background:var(--bg)}
+@media(max-width:760px){
+ body{height:var(--visible,100dvh);overflow:hidden}
+ header{flex:none}
+ header div{height:52px;flex-wrap:nowrap;gap:6px;padding:0 8px}
+ header strong{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:40%}
+ header button,#attach,#send,#stop,#close{flex:none;min-width:44px;min-height:44px;padding:0}
+ #toggle,#reset{font-size:23px;background:none}
+ #quota{order:0;flex:1;min-width:106px;max-width:170px;padding:0;grid-template-columns:1fr;gap:3px;font-size:11px;align-content:center;min-height:44px}
+ #quota label{grid-template-columns:36px 1fr 32px;gap:3px}
+ main{min-height:0;padding:0 12px 12px;overscroll-behavior:contain}
+ footer{flex:none;padding:0 8px max(6px,env(safe-area-inset-bottom));max-height:55%;overflow:auto}
+ #status{font-size:12px;line-height:18px;padding:1px 6px;max-height:56px;overflow:auto}
+ #status:empty{display:none}
+ form{padding:5px 6px;border-radius:20px}
+ textarea{display:block;line-height:22px;min-height:32px;max-height:min(116px,22dvh);padding:5px 9px;field-sizing:content}
+ .tools{gap:4px}
+ .tools select{height:44px;padding-inline:4px;font-size:14px}
+ #model{flex:1;max-width:49%}
+ #effort{max-width:31%}
+ #send,#stop{margin-left:auto}
+ #queueHint{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+ #steer,#queue{flex:none;min-height:44px}
+ #exit{display:block;width:100%;margin:8px auto;min-height:44px}
+ #previous{bottom:calc(var(--composer,125px) + 55px)}
+ #jump{bottom:calc(var(--composer,125px) + 8px)}
+ #messages pre,#messages table{max-width:100%;overflow:auto}
+ #messages table{display:block}
+}
 </style>
 <div id="shade"></div><nav aria-label="对话列表"><button id="close" aria-label="收起侧栏">×</button><div id="computers" hidden></div><button id="newWork" disabled>＋ 新建工作对话</button><button id="joinJob" hidden>接续正在运行的任务</button><div id="unsent"></div><small>本机 Codex <button id="reloadHistory" aria-label="刷新历史对话">↻</button></small><div id="history"></div></nav>
 <dialog id="projectDialog"><strong>选择工作目录</strong><p>默认使用独立目录。也可选择已有项目，Codex 可在其中修改文件、执行命令。</p><div id="projects"></div><button id="dismiss">取消</button></dialog><header><div><button id="toggle" aria-label="切换侧栏">☰</button><strong>Codex · 实验版</strong><small id="mode">本地电脑</small><span id="quota" role="button" tabindex="0" title="点击更新剩余额度" aria-label="点击更新 Codex 剩余额度">
@@ -377,6 +405,28 @@ function setEffort(value){
  effort.title='推理深度'
 }
 const mobile=matchMedia('(max-width:760px)');
+const pageTitle=document.querySelector('header strong'),desktopTitle=pageTitle.textContent;
+function mobileLayout(){
+ const use=mobile.matches;
+ const exit=$('exit'),reset=$('reset');
+ if(use)$('newWork').before(exit);else reset.after(exit);
+ reset.textContent=use?'＋':'新对话';reset.setAttribute('aria-label','新对话');
+ box.rows=use?1:2;
+ box.placeholder=use?'输入消息…':'输入消息，Shift + Enter 换行';
+ pageTitle.textContent=use?(active?.button?.textContent||'Codex'):desktopTitle;
+}
+function resizeViewport(){
+ const v=window.visualViewport;
+ if(!mobile.matches||!v||v.scale!==1){document.body.style.removeProperty('--visible');return}
+ const stick=near();
+ document.body.style.setProperty('--visible',Math.round(v.height)+'px');
+ if(stick)bottom()
+}
+new ResizeObserver(entries=>document.body.style.setProperty('--composer',entries[0].target.offsetHeight+'px')).observe(document.querySelector('footer'));
+window.visualViewport?.addEventListener('resize',resizeViewport);
+mobile.addEventListener('change',()=>{mobileLayout();resizeViewport();sidebar(!mobile.matches)});
+window.addEventListener('load',()=>{mobileLayout();resizeViewport()});
+
 let active,ready=false;sel.disabled=true;
 function sidebar(open){
  document.body.classList.toggle('open',open);
@@ -395,7 +445,7 @@ function controls(){
  $('steer').hidden=!direct;$('queue').hidden=!running;
  $('queueHint').hidden=!running;sel.hidden=effort.hidden=running;
  if(running){
-  $('queueHint').textContent=active.waiting?'待发 '+active.waiting+' 条':direct?'Enter 排队':'完成后发送';
+  $('queueHint').textContent=active.waiting?'待发 '+active.waiting+' 条':direct?(mobile.matches?'执行中':'Enter 排队'):'完成后发送';
   $('queue').disabled=!!active.posting||active.jobMode==='stopping'||active.waiting>=5;
   $('steer').disabled=!!active.posting||!!active.guiding||!!active.button.dataset.wait
  }
@@ -658,7 +708,7 @@ document.addEventListener('drop',e=>{
 function show(c,updateQuota=true){
  if(c!==active)abortImageRead();
  if(active){if(active.history)drafts.set(active.id,box.value);active.draft=box.value;active.model=sel.value;active.effort=effort.value;active.top=near()?null:feed.scrollTop;active.button.removeAttribute('aria-current')}
- active=c;displayFiles();controls();
+ active=c;if(mobile.matches)pageTitle.textContent=c.button.textContent||'Codex';displayFiles();controls();
  $('mode').textContent=computerName+' · 工作对话';
  if(updateQuota){clearTimeout(quotaTimer);quotaTimer=setTimeout(refreshQuota,120)}
  document.querySelector('form').hidden=!c.revision;
@@ -979,7 +1029,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
    const follow=following(c);a.textContent='正在思考';a.className='thinking';report('正在思考');
    if(follow)bottom()
  };
- report(model+' · 已提交');let done=false,failedBeforeStart=false,terminal=false,question=null;
+ report(model+(resumeId?' · 接续中':' · 已提交'));let done=false,failedBeforeStart=false,terminal=false,question=null;
  try{
  const res=resumeId?await jobRequest('resume',resumeId):await fetch(base+'work',{method:'POST',headers:{'Content-Type':'application/json','X-Codex-Intent':'desktop-turn'},body:JSON.stringify({key:c.project||c.id,revision:fork?'fork:'+c.revision:c.revision,attachments:attached.map(f=>f.token),id:c.jobId,text,model,effort:level,confirm:'desktop-turn'})});
  if(!res.ok)failedBeforeStart=[400,401,403,409,422,429].includes(res.status);
@@ -1138,7 +1188,7 @@ async function recoverTask(reload){
   }
   if(!reload&&active?.id!==state.key){button.dataset.running='true';statusEl.textContent='其他对话正在运行，重新打开页面可恢复';return}
   const c={id:state.key,revision:'resuming',button,node:el('div'),history:true,status:'恢复运行中任务…',model:state.model,effort:state.effort,draft:active?.id===state.key?box.value:'',top:null};
-  c.node.append(el('small',button.textContent+' · 正在恢复，本轮不会重发'));
+  c.node.append(el('small',button.textContent+' · 已接续原任务'));
   button.onclick=()=>openHistory({key:state.key,title:button.textContent},button);
   displayHistory(c,button);await sendMessage('',true,id)
  }catch{statusEl.textContent='网络中断，请恢复连接后刷新。不会自动重发'}
