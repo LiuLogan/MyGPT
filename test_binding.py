@@ -6,6 +6,25 @@ from aiohttp.test_utils import TestClient,TestServer
 import header,binding
 
 class TestBinding(unittest.IsolatedAsyncioTestCase):
+    async def test_independent(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(binding,'root',Path(d)):
+            binding.save('session','existing',None)
+            binding.save('trusted','t'*43,900)
+            app=header.web.Application()
+            app.router.add_route('*','/{path:.*}',header.handle)
+            async with TestClient(TestServer(app)) as c:
+                h={'Host':'localhost','Origin':'https://localhost'}
+                r=await c.post('/claim',headers=h,data='t'*43)
+                raw=r.cookies[binding.cookie].value
+                with patch('binding.time.time',return_value=10**10):
+                    self.assertTrue(binding.grant(raw))
+                self.assertFalse(binding.grant(raw+'X'))
+                self.assertEqual(binding.grant('existing'),'session')
+                h['Cookie']=binding.cookie+'='+raw
+                self.assertEqual((await c.post('/end',headers=h,data='end')).status,204)
+                self.assertIsNone(binding.grant(raw))
+                self.assertEqual(binding.grant('existing'),'session')
+
     async def test_owner(self):
         with tempfile.TemporaryDirectory() as d, patch.object(binding,'root',Path(d)):
             app=header.web.Application()

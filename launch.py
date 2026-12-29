@@ -59,8 +59,10 @@ def supervise():
 if __name__=='__main__':
     command=sys.argv[1] if len(sys.argv)>1 else 'start'
     if command=='start':supervise()
-    elif command in ('pair','revoke'):
-        sp.run(linux('binding.py',command,*([dns()] if command=='pair' else [])),check=True)
+    elif command in ('pair','trusted','devices','remove','revoke'):
+        args=[dns()] if command in ('pair','trusted') else []
+        if command=='remove':args=[sys.argv[2]]
+        sp.run(linux('binding.py',command,*args),check=True)
     elif command=='install':
         if not Path(cli_path()).is_file() or not shutil.which('node'):raise RuntimeError('Install Codex CLI and Node')
         sp.run(wsl+['-u','root','-e','bash','install.sh'],cwd=root,check=True)
@@ -68,4 +70,4 @@ if __name__=='__main__':
     elif command=='publish':
         dns()
         sp.run(wsl+['-u','root','-e','tailscale','funnel','--bg','--set-path=/codex-lab/','http://127.0.0.1:'+str(cfg['port'])],check=True)
-    else:raise SystemExit('start / pair / revoke / install / publish')
+    else:raise SystemExit('start / pair / trusted / devices / remove DEVICE / revoke / install / publish')
