@@ -209,11 +209,24 @@ function codeMenu(src,lang){
 }
 document.addEventListener('click',e=>document.querySelectorAll('.more[open]').forEach(m=>{if(!m.contains(e.target))m.open=false}));
 function inline(e,s){for(const t of s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g))e.append(t.startsWith('**')?el('strong',t.slice(2,-2)):t.startsWith('`')?el('code',t.slice(1,-1)):document.createTextNode(t));return e}
+// One active RPC at a time. Keep a phone draft in memory only, never in history storage.
+let pendingChoice=null;
 function choice(row,chat){
  const panel=el('article');panel.className='prompt';
  const note=el('small'),submit=el('button','提交回答'),fields=[];
  const live=row.active&&!!chat||row.demo;
- function update(){submit.disabled=fields.some(f=>!f.value())}
+ const draftId=live&&mobile.matches&&chat?.jobId&&row.qid?.startsWith('rpc-')?
+  JSON.stringify([chat.jobId,row.turn,row.qid,row.questions]):null;
+ const saved=draftId&&pendingChoice?.key===draftId?pendingChoice.fields:null;
+ function update(event){
+  submit.disabled=fields.some(f=>!f.value());
+  if(event&&draftId&&!fields.some(f=>f.field.disabled)){
+   pendingChoice={key:draftId,fields:fields.map(({field})=>({
+    index:[...field.querySelectorAll('input[type=radio]')].findIndex(e=>e.checked),
+    text:field.querySelector('input[type=text]').value
+   }))};
+  }
+ }
  for(const q of row.questions){
   const field=el('fieldset'),group=crypto.randomUUID();
   field.append(el('legend',q.title));
@@ -225,7 +238,13 @@ function choice(row,chat){
   const other=el('input');other.type='text';other.placeholder='其他回答…';other.maxLength=2000;
   if(live){
    const [l,r]=option('');l.append(other);
-   other.onfocus=other.oninput=()=>{r.checked=true;update()};
+   const cached=saved?.[fields.length];
+   if(cached){
+    other.value=cached.text;
+    const radio=field.querySelectorAll('input[type=radio]')[cached.index];
+    if(radio)radio.checked=true
+   }
+   other.onfocus=other.oninput=e=>{r.checked=true;update(e)};
    field.onchange=update
   }else if(q.answer&&!q.options.includes(q.answer)){const [l]=option(q.answer);l.append(document.createTextNode(q.answer))}
   field.disabled=!live;panel.append(field);
@@ -309,6 +328,7 @@ function choice(row,chat){
   note.textContent='正在提交…';
   try{
    if(row.qid.startsWith('rpc-')){
+    if(pendingChoice?.key===draftId)pendingChoice=null;
     const r=await fetch(base+'answer',{method:'POST',headers:{'Content-Type':'application/json','X-Codex-Intent':'desktop-turn'},
      body:JSON.stringify({key:chat.id,turn:row.turn,qid:row.qid,answers})});
     if(!r.ok)throw Error();
@@ -409,7 +429,7 @@ function download(text,ext){
  const b=el('button','下载 .'+ext);b.onclick=()=>{const u=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));const a=el('a');a.href=u;a.download='codex-'+Date.now()+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)};return b
 }
 function bottom(){feed.scrollTop=feed.scrollHeight}
-const near=()=>feed.scrollHeight-feed.scrollTop-feed.clientHeight<90;
+const near=()=>feed.scrollHeight-feed.scrollTop-feed.clientHeight<(mobile.matches?14:90);
 function navState(){
  $('jump').hidden=near();
  $('previous').hidden=feed.scrollTop<140||feed.scrollHeight<feed.clientHeight*1.6
@@ -445,7 +465,7 @@ function resizeViewport(){
  const v=window.visualViewport;
  document.body.classList.toggle('compact',mobile.matches&&(v?.height||innerHeight)<=480);
  if(!mobile.matches||!v||v.scale!==1){document.body.style.removeProperty('--visible');return}
- const stick=near();
+ const stick=near()&&!getSelection()?.toString();
  document.body.style.setProperty('--visible',Math.round(v.height)+'px');
  if(stick)bottom()
 }
@@ -797,6 +817,23 @@ function activityPanel(){
  }
  return {node,update}
 }
+// Replacing a selected text node dismisses the mobile browser's copy menu.
+function finishLayout(source,formatted){
+ const selecting=()=>{
+  const selection=window.getSelection();
+  return source.isConnected&&selection&&!selection.isCollapsed&&selection.containsNode(source,true)
+ };
+ if(!mobile.matches||!selecting()){source.replaceWith(formatted);return}
+ function commit(){
+  if(selecting())return;
+  document.removeEventListener('selectionchange',commit);
+  window.removeEventListener('pagehide',cleanup);
+  source.replaceWith(formatted)
+ }
+ function cleanup(){document.removeEventListener('selectionchange',commit)}
+ document.addEventListener('selectionchange',commit);
+ window.addEventListener('pagehide',cleanup,{once:true})
+}
 function following(c){return active===c&&near()&&!window.getSelection()?.toString()}
 function watchActivity(c){
  if(!c.live?.running||c.watching)return;
@@ -832,11 +869,15 @@ function buildHistory(item,button,data){
   const nodes=rows.map((row,i)=>{
    const prev=rows[i-1];
    if(prev?.role==='question'&&row.role==='assistant'&&questionNote(row.text,prev))return document.createDocumentFragment();
-   return render(row,c)
+   const node=render(row,c);
+   if(row.anchor)node.dataset.anchor=row.anchor;
+   return node
   });
   body.prepend(...nodes);earlier.hidden=!older
  }
- earlier.onclick=async()=>{
+ c.prependOlder=async()=>{
+  if(!older||earlier.disabled)return false;
+
   earlier.disabled=true;earlier.textContent='正在读取…';
   try{
    const page=await loadPage(item.key,older);
@@ -844,10 +885,11 @@ function buildHistory(item,button,data){
    const h=feed.scrollHeight,top=feed.scrollTop;
    feed.style.overflowAnchor='none';
    older=page.older;prepend(page.rows);feed.scrollTop=top+feed.scrollHeight-h;feed.style.overflowAnchor='';
-   earlier.textContent='加载更早的消息 ↑'
+   earlier.textContent='加载更早的消息 ↑';return true
   }catch{earlier.textContent='读取失败，点此重试'}
   finally{earlier.disabled=false;if(active!==c)earlier.textContent='加载更早的消息 ↑'}
  };
+ earlier.onclick=c.prependOlder;
  prepend(data.rows);
  if(data.rows.some(row=>row.role==='question'&&row.active))button.dataset.wait='true';else button.removeAttribute('data-wait');
  if(!data.live?.running)button.removeAttribute('data-running');
@@ -1032,7 +1074,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
  }
  clearTimeout(pause);if(c.history){c.revision=m.revision;if(c===active)displayFiles()}
  if(question&&questionNote(m.answer,question)){a.remove();report('请选择或填写回答')}
- else{a.replaceWith(render({role:'assistant',text:m.answer,files:m.files}));const mismatch=!resumeId&&m.effort&&(m.model!==model||m.effort!==level);
+ else{finishLayout(a,render({role:'assistant',text:m.answer,files:m.files}));const mismatch=!resumeId&&m.effort&&(m.model!==model||m.effort!==level);
   report((mismatch?'实际设置与选择不同 · ':'已完成 · ')+settingsName(m.model,m.effort));
   if(mismatch)c.node.append(el('small',c.status))}}
  let pause,frame=0,pending='',tail=null;
@@ -1097,6 +1139,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
   }
   if(m.control==='answered'){
    if(question&&question.qid===m.qid&&question.turn===m.turn){
+    if(pendingChoice?.key===JSON.stringify([c.jobId,question.turn,question.qid,question.questions]))pendingChoice=null;
     const resolved={...question,active:false,questions:question.questions.map((q,i)=>({...q,answer:m.answers[i]}))};
     questionPanel.replaceWith(choice(resolved,c));questionPanel=null;question=null;
     c.button.removeAttribute('data-wait');
@@ -1216,7 +1259,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
     if(!c.history){if(c===active){if(!box.value)box.value=text}else if(!c.draft)c.draft=text}
    }}}
  finally{clearTimeout(idleTimer);flushText(true);clearTimeout(pause);if(c.history){
-  if(done||failedBeforeStart||terminal)sessionStorage.removeItem('labPending');
+  if(done||failedBeforeStart||terminal){pendingChoice=null;sessionStorage.removeItem('labPending')}
   else setTimeout(()=>recoverTask(false),1800);
   c.button.removeAttribute('data-running');c.jobId=null;pendingDesktop=null;c.finish();
   if(!c.project)remember(c.id,{chat:c,time:done&&!resumeId?Date.now():0})
@@ -1279,7 +1322,43 @@ function wake(){
 window.addEventListener('online',wake);
 document.addEventListener('visibilitychange',()=>{if(mobile.matches)wake()});
 $('toggle').addEventListener('click',()=>{if(document.body.classList.contains('open'))discover()});
-window.addEventListener('pagehide',()=>{cacheEpoch++;recent.clear();drafts.clear();msgs.replaceChildren();box.value=''});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+// Restore only the current tab, never persist conversation text or API cursors.
+const readingKey='labReading';
+function saveReading(){
+ if(!mobile.matches||!active?.history||active.jobId||active.restoring||!active.node.isConnected)return;
+ sessionStorage.removeItem(readingKey);
+ if(near())return;
+ const top=feed.getBoundingClientRect().top;
+ const node=[...msgs.querySelectorAll('[data-anchor]')].find(e=>e.getBoundingClientRect().bottom>top);
+ if(!node)return;
+ sessionStorage.setItem(readingKey,JSON.stringify({id:active.id,mark:node.dataset.anchor,offset:node.getBoundingClientRect().top-top}))
+}
+async function restoreReading(c){
+ if(!mobile.matches||active!==c)return;
+ let state;
+ try{state=JSON.parse(sessionStorage.getItem(readingKey))}catch{return}
+ if(!state||state.id!==c.id||!Number.isFinite(state.offset))return;
+ const controller=new AbortController();
+ let cancelled=false;
+ c.restoring=true;
+ for(const type of ['pointerdown','wheel','touchstart','keydown']){
+  document.addEventListener(type,()=>{cancelled=true},{passive:true,signal:controller.signal})
+ }
+ try{
+  for(let page=0;page<=2;page++){
+   if(active!==c||cancelled)return;
+   const node=[...c.node.querySelectorAll('[data-anchor]')].find(n=>n.dataset.anchor===state.mark);
+   if(node){
+    feed.scrollTop+=node.getBoundingClientRect().top-feed.getBoundingClientRect().top-state.offset;
+    return
+   }
+   if(page===2||!await c.prependOlder())break
+  }
+  if(active===c&&!cancelled)statusEl.textContent='未找到上次阅读位置，已显示最近消息'
+ }finally{controller.abort();c.restoring=false}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveReading()});
+window.addEventListener('pagehide',()=>{pendingChoice=null;saveReading();cacheEpoch++;recent.clear();drafts.clear();msgs.replaceChildren();box.value=''});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 // Fetch the last conversation alongside the model catalog and index. No stored message content.
 const lastKey=sessionStorage.getItem('labChat');
 const restoring=/^[a-f0-9]{64}$/.test(lastKey||'')&&!sessionStorage.getItem('labPending');
@@ -1321,7 +1400,7 @@ catalog.then(async r=>{
    const button=[...historyPane.children].find(b=>b.dataset.key===lastKey)||el('button');
    const item={key:lastKey,title:button.title||'',archived:button.textContent.startsWith('已归档')};
    const chat=buildHistory(item,button,data);chat.item=item;
-   remember(lastKey,{chat,time:Date.now()});displayHistory(chat,button);return
+   remember(lastKey,{chat,time:Date.now()});displayHistory(chat,button);await restoreReading(chat);return
   }
  }
  await listing;

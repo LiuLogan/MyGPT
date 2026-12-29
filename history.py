@@ -55,9 +55,10 @@ def messages(thread,active=False,workspace=None,key=None):
                 for q,line in zip(group['questions'],lines):
                     prefix='针对「'+q['title']+'」，我的回答是：'
                     if line.startswith(prefix):q['answer']=clean(line[len(prefix):])
-        for x in turn['items']:
+        for ordinal,x in enumerate(turn['items']):
+            mark=hashlib.sha256(f"{turn.get('id')}:{x.get('id') or ordinal}".encode()).hexdigest()[:24]
             if x.get('id') in groups:
-                yield groups[x['id']]
+                yield dict(groups[x['id']],anchor=mark)
                 continue
             if x['type']=='userMessage':
                 text='\n'.join(y['text'] for y in x['content'] if y['type']=='text').strip()
@@ -69,7 +70,7 @@ def messages(thread,active=False,workspace=None,key=None):
                 role='assistant'
             else:continue
             if text:
-                row=dict(role=role,text=clean(text))
+                row=dict(role=role,text=clean(text),anchor=mark)
                 if role=='assistant' and workspace:
                     from relay_files import links
                     row['files']=links(key,workspace,text)

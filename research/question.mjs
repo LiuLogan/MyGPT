@@ -15,6 +15,8 @@ try{
    window.fetch=(url,opts)=>{
     if(!url.endsWith('/resume'))return normal(url,opts);
     return Promise.resolve(new Response(new ReadableStream({start(ctrl){
+     window.connections=(window.connections||0)+1;
+     window.cut=()=>ctrl.error(new Error('simulated disconnect'));
      window.pushEvent=m=>ctrl.enqueue(new TextEncoder().encode(JSON.stringify(m)+'\n'));
      window.pushEvent({delta:'',control:'prompt',text:'Original request'});
      window.pushEvent({delta:'',question});
@@ -43,7 +45,18 @@ try{
  await mobile.locator('#history button').filter({hasText:'Work'}).click();
  assert.equal(await mobile.inputValue('#box'),'draft A');
  assert.equal(await mobile.getByText('Original request',{exact:true}).count(),1);
+ await mobile.fill('.prompt input[type=text]','unsent reply');
+ await mobile.evaluate(()=>cut());
+ await mobile.waitForFunction(()=>window.connections===2);
+ await mobile.waitForFunction(()=>document.querySelector('.prompt input[type=text]'));
+ assert.equal(await mobile.inputValue('.prompt input[type=text]'),'unsent reply');
+ assert.equal(answers.length,0);
  await pages[0].getByText('Two',{exact:true}).click();
+ await mobile.evaluate(()=>cut());
+ await mobile.waitForFunction(()=>window.connections===3);
+ await mobile.waitForSelector('.prompt input:checked');
+ assert.equal(await mobile.locator('.prompt input:checked').inputValue(),'Two');
+ assert.equal(answers.length,0);
  await pages[0].getByText('提交回答',{exact:true}).click();
  await pages[0].getByText('已提交回答',{exact:true}).waitFor();
  assert.deepEqual(answers,[{key,turn,qid,answers:['Two']}]);
@@ -58,6 +71,13 @@ try{
   assert.deepEqual(status,{waiting:false,text:true});
   assert.equal(await p.locator('.prompt input:checked').inputValue(),'Two');
   assert.equal(await p.locator('.prompt button:enabled').count(),0);
+  await p.evaluate(q=>{
+   pushEvent({delta:'',question:{...q,qid:'rpc-2'}});
+  },question);
+  await p.waitForSelector('.prompt input:enabled');
+  assert.equal(await p.locator('.prompt input:enabled:checked').count(),0);
+  assert.equal(await p.inputValue('.prompt input[type=text]:enabled'),'');
+  await p.evaluate(({turn})=>pushEvent({delta:'',control:'answered',turn,qid:'rpc-2',answers:['One']}),{turn});
   await p.evaluate(()=>finish());await p.getByText('Complete',{exact:true}).waitFor();
  }
  assert.deepEqual(errors,[]);

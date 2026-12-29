@@ -8,6 +8,17 @@ from aiohttp.test_utils import TestClient,TestServer
 import binding,header,quota
 
 class Handoff(IsolatedAsyncioTestCase):
+    def test_stable_reading_anchor(self):
+        from history import messages
+        item=dict(type='userMessage',id='original',content=[dict(type='text',text='private')])
+        def anchors(items):
+            return [row['anchor'] for row in messages(dict(turns=[dict(id='turn',items=items)]))]
+        mark=anchors([item])[0]
+        previous,current=anchors([dict(item,id='older'),item])
+        self.assertNotEqual(mark,previous)
+        self.assertEqual(mark,current)
+        self.assertNotIn('private',mark)
+
     def test_prompt_replay_omits_local_attachment_paths(self):
         def attach(d):
             d['text']+=' [private attachment path]'
