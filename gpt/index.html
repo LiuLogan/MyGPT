@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GPT · 对话阅读</title>
+<link rel="stylesheet" href="/style.css">
+<body>
+<nav aria-label="对话列表">
+ <div class="row"><strong>GPT</strong><span>只读预览</span><button id="close" aria-label="关闭侧栏">×</button></div>
+ <div class="row"><h2>最近对话</h2><button id="reload">刷新列表</button></div>
+ <small id="listInfo" role="status"></small><div id="list"></div>
+ <button id="leave">清除本页授权</button>
+</nav>
+<button id="shade" hidden aria-label="关闭侧栏"></button>
+<section id="reader">
+ <header class="row"><button id="toggle" aria-label="对话列表">☰</button><h1>GPT</h1><button id="refresh" hidden>刷新对话</button></header>
+ <div id="notice" role="status"></div>
+ <main tabindex="0" aria-label="对话内容"></main>
+ <div id="tip">内容来自官方网页已加载部分，暂不支持发送和附件操作。</div>
+</section>
+<script type="module" src="/ui.mjs"></script>
+</body></html>
