@@ -29,7 +29,7 @@ for(const width of [1366,390,320]){
  if(width<600)await p.setViewportSize({width,height:450});
  if(width<600){
    await p.waitForFunction(()=>document.body.offsetHeight<=451);
-   if(width===390)await p.screenshot({path:'.local/mobile.png'});
+
  }
  const sizes=await p.evaluate(()=>Object.fromEntries(['header','footer','main','#attach','#send'].map(s=>[s,document.querySelector(s).offsetHeight]).concat([['overflow',document.body.scrollWidth>innerWidth]])));
  assert(!sizes.overflow);
@@ -42,3 +42,4 @@ for(const width of [1366,390,320]){
  await p.close();
 }
 }finally{await browser.close()}
+

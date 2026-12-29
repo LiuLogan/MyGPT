@@ -22,3 +22,26 @@
 ## 现有机主浏览器迁移
 
 本机常驻版使用 config.local.json 中的 19468 端口。仅当本机预置 legacy 标记且旧服务实例和原浏览器授权均验证通过时，访问 Lab 首页才会一次性换发长期绑定，并清除旧试用 Cookie。长期绑定无服务端时限，浏览器 Cookie 每次访问首页续期 365 天。退出、撤销或重新配对会使它失效。新设备默认仍为 12 小时。上线用户管理时须撤销迁移授权。
+## 实验分支使用说明
+
+分支 research/r1-r3 尚未替换正式入口。不要将实验实例指向当前正式授权目录。默认配置不含第二台电脑，也不包含个人凭据。
+
+- 每台电脑使用独立域名，绑定在各自域名下有效。将下列 nodes 字段加入各自的 config.local.json，保留已有端口和发行版。节点不传递凭据，点击后在新标签页打开目标工作区，原任务继续运行。未配置时不显示选择器。此版不推测远端在线状态。
+- 运行 python launch.py trusted 创建 15 分钟一次性链接，领取后长期有效。普通 pair 仍为 12 小时。不要将链接发送给他人，持有者获得完整工作权限。使用 python launch.py devices 查看设备编号，python launch.py remove device-编号 单独撤销，python launch.py revoke 全部撤销。旧版 session 代表原有浏览器。退出仅清除当前设备。
+- 另一设备上打开侧栏，点击“接续正在运行的任务”。只接入当前节点 Relay 正在管理的单一任务。不能接管操作系统重启前已终止的进程，也不控制独立图形客户端的任务。
+- 本节覆盖上文单设备说明。长效绑定每次打开首页刷新浏览器有效期，清除站点数据后需要重新配对。
+
+示例配置片段
+
+    {"nodes":[{"name":"家里","host":"home.example.ts.net"},{"name":"工作","host":"work.example.ts.net"}]}
+
+## 隔离复测
+
+从仓库根目录执行 npm ci。测试需要本机 Chrome。以下命令不向真实模型提交问题。
+
+    node research/shared.mjs "桌面端附带的 codex.exe 绝对路径"
+    node research/relay-ui.mjs
+    node research/render.mjs
+    wsl -d OwuMobile -u codexrelay -e /opt/codex-relay/env/bin/python -B -m unittest test_binding test_handoff
+
+前者创建临时 CODEX_HOME 和本地模拟服务。网页测试使用拦截的响应、离线内容和临时授权目录。不要将实际聊天数据作为测试夹具提交。
