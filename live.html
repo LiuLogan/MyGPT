@@ -957,7 +957,7 @@ document.querySelector('form').onsubmit=async e=>{
 };
 async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=false){
  const c=active,model=sel.value,level=effort.value;
- let conflict=null;
+ let conflict=null,changed=false;
  if(c.conflict){c.conflict.remove();delete c.conflict}
  const attached=keepDraft?selectedFiles:attachments(c).slice();
  if(attached.some(f=>!f.token)){statusEl.textContent=attached.some(f=>f.error)?'请重试或移除失败的附件':'请等待文件上传完成';return false}
@@ -969,7 +969,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
  const report=t=>{c.status=t;if(c===active)statusEl.textContent=t};
  if(c.button.textContent==='新对话')c.button.textContent=text.trim().slice(0,42);
  lock(true);if(!keepDraft){setDraft('');box.focus()}
- const sent=render({role:'user',text:text+attached.map(f=>'\n📎 '+f.name).join('')});for(const f of attached)if(f.preview)sent.append(thumb(f));if(!resumeId)add(sent);let a=el('article','等待回复…');a.style.whiteSpace='pre-wrap';add(a);
+ let sent=render({role:'user',text:text+attached.map(f=>'\n📎 '+f.name).join('')});for(const f of attached)if(f.preview)sent.append(thumb(f));if(!resumeId)add(sent);let a=el('article','等待回复…');a.style.whiteSpace='pre-wrap';add(a);
  let panel=activityPanel();a.before(panel.node);
  function finishAnswer(m,follow){
  if(panel.node.childElementCount){
@@ -1046,7 +1046,8 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
    c.step=m.step;c.waiting=m.remaining;c.jobMode='starting';question=null;tail=null;
    c.button.removeAttribute('data-wait');
    panel=activityPanel();a=el('article','等待回复…');a.style.whiteSpace='pre-wrap';
-   c.node.append(render({role:'user',text:m.text}),panel.node,a);
+   text=m.text;sent=render({role:'user',text});
+   c.node.append(sent,panel.node,a);
    report('正在发送排队消息');controls();if(follow)bottom();continue
   }
   c.jobMode=m.control;
@@ -1095,6 +1096,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
   terminal=true;failedBeforeStart=true;conflict=m;
   throw Error('桌面正在使用 '+settingsName(m.model,m.effort)+'，本条未发送')
  }
+ if(m.error==='changed')changed=!m.unsent?.length;
  if(m.error)terminal=true;
  if(m.error)failedBeforeStart=['denied','changed','directory','policy','model','resume','withdrawn','start'].includes(m.error);
  if(m.error)throw Error(({
@@ -1113,7 +1115,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
  if(!done)throw Error('连接中断，发送结果未确认');
  }catch(err){flushText();if(!done){a.hidden=false;if(a.className==='thinking')a.textContent='';a.className='';report(err.message);if(failedBeforeStart){
     const followError=following(c);
-    if(attached.length){pendingFiles.set(c.id,[...new Set([...attached,...attachments(c)])]);if(c===active)displayFiles()}
+    if(!c.step&&attached.length){pendingFiles.set(c.id,[...new Set([...attached,...attachments(c)])]);if(c===active)displayFiles()}
     if(c===active?!box.value:!c.draft){
      sent.remove();
      if(c===active)setDraft(text);else c.draft=text;
@@ -1141,7 +1143,36 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
   c.button.removeAttribute('data-running');c.jobId=null;pendingDesktop=null;c.finish();
   if(!c.project)remember(c.id,{chat:c,time:done&&!resumeId?Date.now():0})
  }lock(false);if(done)refreshQuota();if(c!==active&&!active?.history)statusEl.textContent='其他对话已结束'}
+ if(changed&&!resumeId&&!keepDraft&&!fork&&!c.project&&active===c&&!sent.isConnected){
+  await reconcileRejected(c,a)
+ }
  return done
+}
+async function reconcileRejected(c,note){
+ const ticket=++switchId,revision=c.revision;
+ const current=()=>ticket===switchId&&active===c&&!busy&&c.revision===revision;
+ function report(text){note.textContent=text;c.status=statusEl.textContent=text}
+ report('本条未发送，正在核对最新记录…');
+ try{
+  // Never reuse a prefetch that may predate the rejected submission.
+  const r=await fetch(base+'history/'+c.id,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+  if(!r.ok)throw Error();
+  const data=await r.json();
+  if(!current())return;
+  if(!data.revision||data.live?.running||!Array.isArray(data.rows))throw Error();
+  if(data.revision===revision){
+   report('本条未发送。记录未变化，草稿已保留。请稍后重试。');return
+  }
+  const fresh=buildHistory({key:c.id,title:c.button.textContent},c.button,data);
+  fresh.draft=box.value;fresh.model=sel.value;fresh.effort=effort.value;
+  fresh.status='已同步最新记录。本条未发送，请核对后再发送。';
+  const start=box.selectionStart,end=box.selectionEnd,top=box.scrollTop;
+  remember(c.id,{chat:fresh,time:Date.now()});
+  displayHistory(fresh,c.button,false);
+  box.setSelectionRange(start,end);box.scrollTop=top
+ }catch{
+  if(current())report('本条未发送，草稿已保留。暂时无法确认任务状态，请稍后点击对话标题刷新。')
+ }
 }
 async function recoverTask(reload){
  const id=sessionStorage.getItem('labPending');
