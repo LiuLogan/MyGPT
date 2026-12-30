@@ -2,6 +2,7 @@ import {start,source} from './server.mjs';
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
 const real=process.argv.includes('--real');
+const index=real?Number(process.env.GPT_SAMPLE_INDEX??1):1;
 let fail=false,hold;
 function pause(){let resume;hold=new Promise(r=>resume=r);return resume}
 async function fixture(key){
@@ -25,9 +26,9 @@ try{
   if(!real)await draft.fill('未绑定');
   indexReady();
   if(width===390)await page.click('#toggle');
-  await page.locator('#list button').nth(1).waitFor();
+  await page.locator('#list button').nth(index).waitFor();
   const historyReady=pause();
-  await page.locator('#list button').nth(1).click();
+  await page.locator('#list button').nth(index).click();
   if(!real){
    assert.equal(await draft.inputValue(),'');
    await draft.fill('先写草稿');await draft.press('Enter');await draft.pressSequentially('abc');

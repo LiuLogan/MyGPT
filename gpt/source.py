@@ -44,7 +44,7 @@ async def main(key):
         try:
             async with c.ws_connect(page['webSocketDebuggerUrl']) as ws:
                 check='location.origin==="https://chatgpt.com" && location.pathname==='+json.dumps(path)
-                ready=check+""" && !!document.querySelector('main [data-dil-response] :is(img,svg[viewBox],canvas),main [data-dil-response] p,main [data-dil-response] table,main [data-dil-response] pre,main [data-message-author-role=assistant] .markdown')"""
+                ready=check+""" && Array.from(document.querySelectorAll('main [data-chatgpt-assistant-response] [data-response-body]:not(:empty),main [data-dil-response] :is(img,svg[viewBox],canvas),main [data-dil-response] p,main [data-dil-response] table,main [data-dil-response] pre,main [data-message-author-role=assistant] .markdown')).some(e=>e.getClientRects().length&&getComputedStyle(e).visibility==='visible')"""
                 for _ in range(45):
                     await asyncio.sleep(1)
                     if not await evaluate(ws,ready):continue

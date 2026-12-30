@@ -5,12 +5,16 @@ import assert from 'node:assert/strict';
 const browser=await chromium.launch({channel:'chrome'});
 const key='a'.repeat(64);
 const sample=await browser.newPage();
-await sample.setContent('<main><div data-dil-response><svg width="600" height="110" viewBox="0 0 600 110" onload="void 0"><defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z"/></marker></defs><rect width="100" height="100" fill="red"/><path d="M100 50H390" stroke="black" marker-end="url(#arrow)"/><text x="400" y="55">完成</text></svg><canvas width="80" height="80"></canvas><button><img width="80" height="80"></button><pre><code>flowchart TD\n A[准备] --> B[完成]</code></pre><pre><code class="language-mermaid">bad input</code></pre><svg width="90" height="90"><foreignObject>private</foreignObject></svg></div></main>');
+await sample.setContent('<main><div data-chatgpt-assistant-response><div data-response-body><svg width="600" height="110" viewBox="0 0 600 110" onload="void 0"><defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z"/></marker></defs><rect width="100" height="100" fill="red"/><path d="M100 50H390" stroke="black" marker-end="url(#arrow)"/><text x="400" y="55">完成</text></svg><canvas width="80" height="80"></canvas><button><img width="80" height="80"></button><pre><code>flowchart TD\n A[准备] --> B[完成]</code></pre><pre><code class="language-mermaid">bad input</code></pre><svg width="90" height="90"><foreignObject>private</foreignObject></svg></div></div></main>');
 await sample.evaluate(async()=>{
  const canvas=document.querySelector('canvas');canvas.getContext('2d').fillRect(0,0,40,40);
  const img=document.querySelector('img');img.src=canvas.toDataURL();await img.decode()
 });
-const data=await sample.evaluate(readFileSync('research/measure.js','utf8'));
+const extract=readFileSync('research/measure.js','utf8');
+await sample.locator('main').evaluate(el=>el.style.visibility='hidden');
+assert.equal(await sample.evaluate(extract),null);
+await sample.locator('main').evaluate(el=>el.style.visibility='visible');
+const data=await sample.evaluate(extract);
 await sample.close();
 const {server,url}=await start(async k=>k==='index'?{items:[{key,title:'图形'}]}:{key,revision:'1',data});
 try{

@@ -86,12 +86,13 @@
    if(!ids.has(style)){ids.set(style,styles.length);styles.push(style.split(';'))}
    return [allowed.has(tag)?tag:'span',ids.get(style),[...el.childNodes].map(tree).filter(v=>v!==null)];
  }
- const selector='main [data-user-message-bubble],main [data-dil-response],main [data-message-author-role=user],main [data-message-author-role=assistant] .markdown';
- const all=[...document.querySelectorAll(selector)].filter(el=>!el.parentElement.closest(selector)&&el.getClientRects().length);
+ const selector='main [data-user-message-bubble],main [data-chatgpt-assistant-response] [data-response-body],main [data-dil-response],main [data-message-author-role=user],main [data-message-author-role=assistant] .markdown';
+ const all=[...document.querySelectorAll(selector)].filter(el=>!el.parentElement.closest(selector)&&el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
  if(!all.length)return null;
  const roles=all.map(el=>el.matches('[data-user-message-bubble],[data-message-author-role=user]')?'user':'assistant');
  if(!roles.includes('assistant'))return null;
  const messages=all.map(tree);
+ if(messages.some(m=>!m))return null;
  const wrapper=styles.push([])-1;
  return {root:['section',wrapper,messages],roles,styles,properties,unsupported,sourceTables:all.reduce((n,e)=>n+e.querySelectorAll('table').length,0)};
 })()
