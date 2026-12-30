@@ -7,6 +7,14 @@ from binding import access, refresh_browser
 host=sys.argv[1] if __name__=='__main__' else 'localhost'
 origin='https://'+host
 models=json.loads(Path(__file__).with_name('catalog.json').read_text(encoding='utf8'))
+MAX_TEXT=100_000
+MAX_MESSAGE_BYTES=MAX_TEXT*6+45_000  # Escaped JSON plus request metadata.
+
+def valid_message(text):
+    if not isinstance(text,str) or not text.strip():return False
+    try:return len(text.encode('utf-16-le'))<=2*MAX_TEXT  # HTML maxlength
+    except UnicodeEncodeError:return False
+
 lock=asyncio.Lock()
 cached={}
 until=0
@@ -44,12 +52,12 @@ async def work_rpc(data):
     return await request('work',data=data)
 
 async def work(req,headers,models):
-    if len(await req.read())>45000:raise web.HTTPRequestEntityTooLarge(max_size=45000,actual_size=len(await req.read()))
+    if len(await req.read())>MAX_MESSAGE_BYTES:raise web.HTTPRequestEntityTooLarge(max_size=MAX_MESSAGE_BYTES,actual_size=len(await req.read()))
     try:d=await req.json()
     except ValueError:raise web.HTTPBadRequest()
     if not isinstance(d,dict) or any(not isinstance(d.get(k),str) for k in ('id','key','revision','text','model','effort')):raise web.HTTPBadRequest()
     if (not re.fullmatch('[0-9a-f]{64}',d['key']) or not re.fullmatch('[0-9a-f-]{36}',d['id'])
-        or not d['text'].strip() or len(d['text'])>8000 or d['effort'] not in models.get(d['model'],{}).get('levels',[])
+        or not valid_message(d['text']) or d['effort'] not in models.get(d['model'],{}).get('levels',[])
         or d.get('confirm')!='desktop-turn'):raise web.HTTPBadRequest()
     d={k:d[k] for k in ('id','key','revision','model','effort','text','attachments') if k in d}
     status=await work_rpc(dict(d,action='start'))
@@ -151,7 +159,8 @@ async def handle(req):
     history=re.fullmatch(r'/history/(index|[0-9a-f]{64})(?:/(live|[0-9a-f]{32}))?',path)
     match=re.fullmatch(r'/files/([a-f0-9]{64})',path)
     if match or path=='/upload':return await files(req,path,headers,match)
-    if req.method=='POST' and (not req.content_length or req.content_length>45000):raise web.HTTPBadRequest()
+    body_limit=MAX_MESSAGE_BYTES if path in ('/work','/queue','/steer') else 45000
+    if req.method=='POST' and (not req.content_length or req.content_length>body_limit):raise web.HTTPBadRequest()
     if req.method=='POST' and path in ('/work','/answer','/queue','/steer','/status','/stop','/resume'):
         if (req.headers.getall('Origin',[])!=[origin] or req.content_type!='application/json'
             or req.headers.get('Sec-Fetch-Site')!='same-origin' or req.headers.get('X-Codex-Intent')!='desktop-turn'):raise web.HTTPForbidden()
@@ -166,7 +175,7 @@ async def handle(req):
             if path in ('/queue','/steer'):
                 token,text=body.get('messageId'),body.get('text')
                 if (not isinstance(token,str) or not re.fullmatch('[0-9a-f-]{36}',token)
-                    or not isinstance(text,str) or not text.strip() or len(text)>8000):raise web.HTTPBadRequest()
+                    or not valid_message(text)):raise web.HTTPBadRequest()
                 return web.json_response(await work_rpc(dict(action=path[1:],id=job_id,step=step,messageId=token,text=text)),headers=headers)
             state=await work_rpc(dict(action='stop' if path=='/stop' else 'status',id=job_id,step=step))
             if path=='/resume' and not state.get('error'):return await stream_job(req,headers,job_id)

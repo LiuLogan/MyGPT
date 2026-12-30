@@ -127,7 +127,7 @@ form.dragging{outline:2px dashed var(--accent)}
 <label>本周<progress id="q10080" aria-label="每周剩余额度" max="100" value="0"></progress><b>—</b></label>
 </span><button id="reset" disabled>新对话</button><button id="exit">退出</button></div></header>
 <main id="scroll"><div id="messages"></div><button id="previous" title="上一条提问" aria-label="上一条提问" hidden>↑</button><button id="jump" hidden>↓ 最新</button></main>
-<footer><div id="status">正在加载工作对话…</div><form hidden><button type="button" id="directory" hidden>独立目录 ▾</button><input id="picker" type="file" multiple hidden><div id="files"></div><div id="attachmentHint" hidden></div><textarea rows="2" maxlength="8000" id="box" placeholder="输入消息，Shift + Enter 换行"></textarea><div class="tools"><button type="button" id="attach" hidden aria-label="上传附件" title="上传文件或粘贴截图">＋</button><select id="model" aria-label="模型"></select><select id="effort" aria-label="推理深度" disabled></select><span id="queueHint" hidden></span><button id="steer" type="button" title="补充当前任务的指令" hidden>引导</button><button id="queue" type="button" title="本轮完成后发送（Enter）" hidden>排队</button><button id="stop" type="button" aria-label="停止生成" title="停止生成" hidden>■</button><button id="send"  aria-label="发送" disabled>↑</button></div></form></footer>
+<footer><div id="status">正在加载工作对话…</div><form hidden><button type="button" id="directory" hidden>独立目录 ▾</button><input id="picker" type="file" multiple hidden><div id="files"></div><div id="attachmentHint" hidden></div><textarea rows="2" maxlength="100000" id="box" placeholder="输入消息，Shift + Enter 换行"></textarea><div class="tools"><button type="button" id="attach" hidden aria-label="上传附件" title="上传文件或粘贴截图">＋</button><select id="model" aria-label="模型"></select><select id="effort" aria-label="推理深度" disabled></select><span id="queueHint" hidden></span><button id="steer" type="button" title="补充当前任务的指令" hidden>引导</button><button id="queue" type="button" title="本轮完成后发送（Enter）" hidden>排队</button><button id="stop" type="button" aria-label="停止生成" title="停止生成" hidden>■</button><button id="send"  aria-label="发送" disabled>↑</button></div></form></footer>
 <script nonce="NONCE_VALUE">
 const $=id=>document.getElementById(id),base='/codex-lab/',statusEl=$('status');
 function el(tag,text=''){const e=document.createElement(tag);e.textContent=text;return e}
@@ -573,7 +573,7 @@ function insertPaste(text){
  const start=box.selectionStart,end=box.selectionEnd;
  text=text.replace(/\r\n?/g,'\n');
  if(box.value.length+text.length-(end-start)>box.maxLength){
-  statusEl.textContent='粘贴后超过 8000 字，请分段粘贴或上传文件';return
+  statusEl.textContent='超过 10 万字符，未粘贴。请分段粘贴或上传文件';return
  }
  box.setRangeText(text,start,end,'end');
  box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste',data:text}))
@@ -608,7 +608,9 @@ window.addEventListener('paste',e=>{
   const text=data.getData('text/plain');
   if(text){
    cancelPasteFallback();
-   if(target===box&&e.target!==box){e.preventDefault();insertPaste(text)}
+   if(target===box&&(e.target!==box||box.value.length+text.replace(/\r\n?/g,'\n').length-(box.selectionEnd-box.selectionStart)>box.maxLength)){
+    e.preventDefault();insertPaste(text)
+   }
   }
   return
  }
