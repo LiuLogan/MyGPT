@@ -28,7 +28,8 @@ nav small{display:block;margin:20px 12px 8px}
 #shade{display:none}body.open{padding-left:264px}
 body:not(.open) nav{display:none}
 @media(max-width:760px){body.open{padding:0}body.open #shade{display:block;position:fixed;inset:0;background:#0005;z-index:3}header div{padding:0 10px;gap:5px}header small{font-size:0}header button{padding:6px 10px}}
-#messages article{min-width:0}article.assistant{display:flow-root}article.assistant>:first-child{margin-top:0}#box{display:block}#toggle{font-size:18px}
+#messages article{min-width:0}article.assistant{display:flow-root}article.assistant>:first-child{margin-top:0}#box{display:block;min-height:min(calc(2lh + 8px),var(--box-limit,40dvh));max-height:var(--box-limit,40dvh);overflow-y:auto;field-sizing:content}
+#scroll{min-height:0}footer{flex:none}#toggle{font-size:18px}
 
 .tools{justify-content:flex-start;gap:8px}
 .tools select{padding:5px 8px;min-width:0;max-width:52%;border-radius:10px;background:var(--bg);border:1px solid var(--line);height:36px}
@@ -117,6 +118,8 @@ form.dragging{outline:2px dashed var(--accent)}
 .prompt .include-files{display:flex;align-items:center;border:1px solid var(--line);font-size:14px}
 .include-files input{accent-color:var(--accent)}
 @media(min-width:761px){#reset{display:none}}
+#scroll #jump{bottom:calc(var(--footer-height,174px) + 10px)}
+#scroll #previous{bottom:calc(var(--footer-height,174px) + 56px)}
 </style>
 <div id="shade"></div><nav aria-label="对话列表"><button id="close" aria-label="收起侧栏">×</button><button id="newWork" disabled>＋ 新建工作对话</button><div id="unsent"></div><small>本机 Codex <button id="reloadHistory" aria-label="刷新历史对话">↻</button></small><div id="history"></div></nav>
 <dialog id="projectDialog"><strong>选择工作目录</strong><p>默认使用独立目录。也可选择已有项目，Codex 可在其中修改文件、执行命令。</p><div id="projects"></div><button id="dismiss">取消</button></dialog><header><div><button id="toggle" aria-label="切换侧栏">☰</button><strong>Codex · 实验版</strong><small id="mode">本地电脑</small><span id="quota" role="button" tabindex="0" title="点击更新剩余额度" aria-label="点击更新 Codex 剩余额度">
@@ -356,6 +359,32 @@ function navState(){
  $('jump').hidden=near();
  $('previous').hidden=feed.scrollTop<140||feed.scrollHeight<feed.clientHeight*1.6
 }
+// Keep the editor and transcript within the space left by the fixed controls.
+const footer=box.closest('footer'),nativeGrow=CSS.supports('field-sizing','content');
+let lastFeedHeight=0;
+function growFallback(){
+ if(nativeGrow||!box.offsetWidth)return;
+ const top=box.scrollTop;
+ box.style.height='auto';
+ box.style.height=box.scrollHeight+'px';
+ box.scrollTop=top
+}
+function setDraft(text){box.value=text;growFallback()}
+if(!nativeGrow)box.addEventListener('input',growFallback);
+function layoutEditor(){
+ const pinned=lastFeedHeight>0&&feed.scrollHeight-feed.scrollTop-lastFeedHeight<=2;
+ if(box.offsetWidth){
+  const available=document.documentElement.clientHeight-feed.getBoundingClientRect().top-footer.offsetHeight+box.offsetHeight;
+  box.style.setProperty('--box-limit',Math.max(36,Math.floor(available/2))+'px');
+  growFallback()
+ }
+ feed.style.setProperty('--footer-height',footer.offsetHeight+'px');
+ lastFeedHeight=feed.clientHeight;
+ if(pinned)bottom();
+ navState()
+}
+const editorObserver=new ResizeObserver(layoutEditor);
+for(const target of [document.body,footer,feed,box])editorObserver.observe(target);
 feed.onscroll=navState;$('jump').onclick=bottom;
 $('previous').onclick=()=>{
  const y=feed.getBoundingClientRect().top;
@@ -419,7 +448,7 @@ async function followUp(action){
    note(state.error==='full'?'队列已满，消息未发送':'当前任务状态已变，消息未发送');return
   }
   if(action==='queue'){
-   if(active===c&&box.value===text)box.value='';
+   if(active===c&&box.value===text)setDraft('');
    if(active!==c&&c.draft===text){c.draft='';drafts.delete(c.id)}
    if(c.jobId===id&&c.step===step){c.waiting=state.remaining;note('已排队 · '+state.remaining+' 条待发送')}
   }else if(c.guiding===messageId)note('等待 Codex 确认引导')
@@ -659,7 +688,7 @@ function show(c,updateQuota=true){
  if(updateQuota){clearTimeout(quotaTimer);quotaTimer=setTimeout(refreshQuota,120)}
  document.querySelector('form').hidden=!c.revision;
  c.button.setAttribute('aria-current','true');
- msgs.replaceChildren(c.node);box.value=c.draft;
+ msgs.replaceChildren(c.node);setDraft(c.draft);
  if(c.model&&levels.has(c.model))sel.value=c.model;
  setEffort(c.effort||'low');
  statusEl.textContent=c.status||(busy?'其他对话正在回复':'');
@@ -937,7 +966,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
  }
  const report=t=>{c.status=t;if(c===active)statusEl.textContent=t};
  if(c.button.textContent==='新对话')c.button.textContent=text.trim().slice(0,42);
- lock(true);if(!keepDraft){box.value='';box.focus()}
+ lock(true);if(!keepDraft){setDraft('');box.focus()}
  const sent=render({role:'user',text:text+attached.map(f=>'\n📎 '+f.name).join('')});for(const f of attached)if(f.preview)sent.append(thumb(f));if(!resumeId)add(sent);let a=el('article','等待回复…');a.style.whiteSpace='pre-wrap';add(a);
  let panel=activityPanel();a.before(panel.node);
  function finishAnswer(m,follow){
@@ -1001,7 +1030,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
    const mine=c.guiding===m.messageId;
    if(mine)c.guiding=null;
    if(m.control==='steered'){
-    if(mine&&active===c&&box.value===m.text)box.value='';
+    if(mine&&active===c&&box.value===m.text)setDraft('');
     if(mine&&active!==c&&c.draft===m.text){c.draft='';drafts.delete(c.id)}
     a.before(render({role:'user',text:m.text}));report('引导已接收')
    }else{
@@ -1085,7 +1114,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
     if(attached.length){pendingFiles.set(c.id,[...new Set([...attached,...attachments(c)])]);if(c===active)displayFiles()}
     if(c===active?!box.value:!c.draft){
      sent.remove();
-     if(c===active)box.value=text;else c.draft=text;
+     if(c===active)setDraft(text);else c.draft=text;
      if(c.history)drafts.set(c.id,text);
      a.textContent=err.message+'。原消息已放回输入框。'
     }else a.textContent=err.message+'。上方消息未发送。'
@@ -1102,7 +1131,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
     }
    }else{
     a.append(el('p',err.message+'。未自动重发，请先核对记录。'));
-    if(!c.history){if(c===active){if(!box.value)box.value=text}else if(!c.draft)c.draft=text}
+    if(!c.history){if(c===active){if(!box.value)setDraft(text)}else if(!c.draft)c.draft=text}
    }}}
  finally{flushText(true);clearTimeout(pause);if(c.history){
   if(done||failedBeforeStart||terminal)sessionStorage.removeItem('labPending');
@@ -1139,7 +1168,7 @@ async function recoverTask(reload){
  }catch{statusEl.textContent='网络中断，请恢复连接后刷新。不会自动重发'}
 }
 window.addEventListener('online',()=>recoverTask(false));
-window.addEventListener('pagehide',()=>{cacheEpoch++;recent.clear();drafts.clear();msgs.replaceChildren();box.value=''});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+window.addEventListener('pagehide',()=>{cacheEpoch++;recent.clear();drafts.clear();msgs.replaceChildren();setDraft('')});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 // Fetch the last conversation alongside the model catalog and index. No stored message content.
 const lastKey=sessionStorage.getItem('labChat');
 const restoring=/^[a-f0-9]{64}$/.test(lastKey||'')&&!sessionStorage.getItem('labPending');
