@@ -4,11 +4,27 @@ from contextlib import closing
 from history import index, clean, cards, progress_items
 from reader import start, rpc
 
-def revision(tid):
+def latest_turn(tid):
     db=pathlib.Path.home()/'.codex/thread_history_1.sqlite'
     with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True,timeout=1)) as conn:
         row=conn.execute('SELECT turn_id,status FROM thread_turns WHERE thread_id=? ORDER BY rollout_ordinal DESC LIMIT 1',(tid,)).fetchone()
-    if not row or row[1] not in ('completed','interrupted','failed'):return None
+    return row
+
+FINAL_STATES=('completed','interrupted','failed')
+
+def check_revision(tid,expected):
+    if not expected or expected in ('new','starting','resuming'):return 'missing_revision'
+    try:row=latest_turn(tid)
+    except (sqlite3.Error,OSError):return 'history_unavailable'
+    if not row:return 'history_missing'
+    if row[1]=='inProgress':return 'history_pending'
+    if row[1] not in FINAL_STATES or not row[0]:return 'history_unknown'
+    if row[0]!=expected:return 'revision_mismatch'
+    return None
+
+def revision(tid):
+    row=latest_turn(tid)
+    if not row or row[1] not in FINAL_STATES:return None
     return row[0]
 
 def emit(**data):
@@ -67,9 +83,15 @@ def via_owner(p,tid,d):
     # A separate Codex instance owns the conversation. Only that instance may run it.
     import uuid
     previous=d['revision']
-    if rpc(p,'thread/queue/list',dict(threadId=tid,limit=1),30)['data'] or revision(tid)!=previous:
-        return emit(error='changed')
+    try:queued=rpc(p,'thread/queue/list',dict(threadId=tid,limit=1),30)['data']
+    except (ValueError,RuntimeError,OSError,KeyError):
+        return emit(error='changed',reason='queue_unknown')
+    if queued:return emit(error='changed',reason='queue_pending')
+    reason=check_revision(tid,previous)
+    if reason:return emit(error='changed',reason=reason)
     actual=observed(p,tid,previous)
+    if not actual.get('effort'):
+        return emit(error='changed',reason=check_revision(tid,previous) or 'writer_unknown')
     if actual['model']!=d['model'] or actual['effort']!=d['effort']:
         return emit(error='settings_conflict',**actual)
     client=str(uuid.uuid4())
@@ -157,10 +179,12 @@ def run(d):
         branching=d['revision'].startswith('fork:')
         if branching:
             d['revision']=d['revision'][5:]
-            if not d['revision'] or d['revision']=='new':return emit(error='changed')
+            if not d['revision'] or d['revision']=='new':return emit(error='changed',reason='missing_revision')
         creating=d.get('revision')=='new'
-        if (not independent and not tid) or not d['revision'] or (not creating and revision(tid)!=d['revision']):
-            return emit(error='changed')
+        if not independent and not tid:return emit(error='changed',reason='thread_missing')
+        if not creating:
+            reason=check_revision(tid,d['revision'])
+            if reason:return emit(error='changed',reason=reason)
         models=rpc(p,'model/list',{},5)['data']
         if not any(m['model']==d['model'] and not m.get('hidden') and any(e['reasoningEffort']==d['effort'] for e in m['supportedReasoningEfforts']) for m in models):
             return emit(error='model')
@@ -173,7 +197,8 @@ def run(d):
         try:
             if branching:
                 import hashlib
-                if revision(tid)!=d['revision']:return emit(error='changed')
+                reason=check_revision(tid,d['revision'])
+                if reason:return emit(error='changed',reason=reason)
                 info=rpc(p,'thread/fork',dict(threadId=tid,lastTurnId=d['revision'],model=d['model'],
                     cwd=thread['cwd'],excludeTurns=True,sandbox='danger-full-access',approvalPolicy='on-request'),7)
                 if info['thread']['id']==tid:return emit(error='resume')
@@ -190,8 +215,11 @@ def run(d):
             return emit(error='resume')
         if info['thread']['id']!=tid or info['sandbox']['type']!='dangerFullAccess' or info['approvalPolicy']!='on-request':
             return emit(error='policy')
-        if info['thread']['status']['type']=='active' or (not creating and not branching and revision(tid)!=d['revision']):
-            return emit(error='changed')
+        if info['thread']['status']['type']=='active':
+            return emit(error='changed',reason='thread_active')
+        if not creating and not branching:
+            reason=check_revision(tid,d['revision'])
+            if reason:return emit(error='changed',reason=reason)
         params=dict(threadId=tid,input=user_input(d),model=d['model'],effort=d['effort'])
         p.stdin.write(json.dumps(dict(id=8,method='turn/start',params=params)).encode()+b'\n')
         p.stdin.flush()

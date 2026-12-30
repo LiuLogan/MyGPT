@@ -955,9 +955,22 @@ document.querySelector('form').onsubmit=async e=>{
  e.preventDefault();if(!active?.revision||busy||(!box.value.trim()&&!attachments(active).length)||!sel.value)return;
  return sendMessage(box.value.trim()?box.value:'请查看我上传的附件。',false)
 };
+const rejectionReasons=new Map(Object.entries({
+ thread_missing:'当前账号的可用对话列表中找不到这条对话',
+ missing_revision:'网页尚未取得有效的对话版本',
+ history_unavailable:'暂时无法读取本机对话记录',
+ history_missing:'本机还没有这条对话的轮次记录',
+ history_unknown:'本机记录中的上一轮状态无法确认',
+ history_pending:'本机记录显示上一轮尚未结束',
+ revision_mismatch:'网页记录的最后一轮与服务器不同',
+ thread_active:'Codex 报告这条对话有任务正在运行',
+ queue_pending:'Codex 队列里已有待处理消息',
+ queue_unknown:'无法读取 Codex 消息队列',
+ writer_unknown:'另一 Codex 实例持有写入权，无法确认其模型设置'
+}));
 async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=false){
  const c=active,model=sel.value,level=effort.value;
- let conflict=null,changed=false;
+ let conflict=null,changed=false,rejection='';
  if(c.conflict){c.conflict.remove();delete c.conflict}
  const attached=keepDraft?selectedFiles:attachments(c).slice();
  if(attached.some(f=>!f.token)){statusEl.textContent=attached.some(f=>f.error)?'请重试或移除失败的附件':'请等待文件上传完成';return false}
@@ -1009,7 +1022,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
  try{
  const res=resumeId?await jobRequest('resume',resumeId):await fetch(base+'work',{method:'POST',headers:{'Content-Type':'application/json','X-Codex-Intent':'desktop-turn'},body:JSON.stringify({key:c.project||c.id,revision:fork?'fork:'+c.revision:c.revision,attachments:attached.map(f=>f.token),id:c.jobId,text,model,effort:level,confirm:'desktop-turn'})});
  if(!res.ok)failedBeforeStart=[400,401,403,409,422,429].includes(res.status);
- if(!res.ok)throw Error(({401:'授权已过期',403:'当前浏览器未获本机授权',409:'有正在处理的请求',422:'临时附件已失效，请重新上传',429:'已达到本次试用上限'})[res.status]||'未能提交');
+ if(!res.ok)throw Error(({401:'授权已过期',403:'当前浏览器未获本机授权',409:'Lab 正在处理任务或请求编号重复',422:'临时附件已失效，请重新上传',429:'已达到本次试用上限'})[res.status]||'未能提交');
  if(attached.length){pendingFiles.set(c.id,attachments(c).filter(f=>!attached.includes(f)));if(active===c)displayFiles()}
  const stream=res.body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
  while(true){const part=await stream.read();if(part.done)break;buffer+=part.value;let n;
@@ -1094,9 +1107,12 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
  }
  if(m.error==='settings_conflict'){
   terminal=true;failedBeforeStart=true;conflict=m;
-  throw Error('桌面正在使用 '+settingsName(m.model,m.effort)+'，本条未发送')
+  throw Error('另一 Codex 实例持有写入权，当前设置为 '+settingsName(m.model,m.effort)+'，本条未发送')
  }
- if(m.error==='changed')changed=!m.unsent?.length;
+ if(m.error==='changed'){
+  changed=!m.unsent?.length;
+  rejection=rejectionReasons.get(m.reason)||'发送前核对未通过，服务未返回具体原因'
+ }
  if(m.error)terminal=true;
  if(m.error)failedBeforeStart=['denied','changed','directory','policy','model','resume','withdrawn','start'].includes(m.error);
  if(m.error)throw Error(({
@@ -1109,7 +1125,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
   unavailable:'连接本机 Codex 出错，执行状态未确认',
   failed:'本机任务未正常结束，请检查对话记录',
   disconnected:'与本机 Codex 的连接已断开',
-  denied:'当前会话未获授权，本次未执行',changed:'对话有更新或还有任务待处理，请重新打开后核对',approval:'需要额外批准，本次任务已停止，请在电脑上检查',directory:'本机工作目录不可用',policy:'未能确认权限，已停止'})[m.error]||'任务未完成，请重新打开对话检查');
+  denied:'当前会话未获授权，本次未执行',changed:rejection,approval:'需要额外批准，本次任务已停止，请在电脑上检查',directory:'本机工作目录不可用',policy:'未能确认权限，已停止'})[m.error]||'任务未完成，请重新打开对话检查');
  if(follow)bottom()
  }}
  if(!done)throw Error('连接中断，发送结果未确认');
@@ -1125,7 +1141,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
     if(conflict&&!resumeId&&!sent.isConnected&&!sent.parentNode){
      c.conflict=a;
      if(levels.get(conflict.model)?.includes(conflict.effort)){
-      const use=el('button','改用桌面设置');
+      const use=el('button','采用当前设置');
       use.onclick=()=>{
        if(busy||active!==c)return;
        sel.value=conflict.model;setEffort(conflict.effort);selection();a.remove();box.focus()
@@ -1144,14 +1160,15 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
   if(!c.project)remember(c.id,{chat:c,time:done&&!resumeId?Date.now():0})
  }lock(false);if(done)refreshQuota();if(c!==active&&!active?.history)statusEl.textContent='其他对话已结束'}
  if(changed&&!resumeId&&!keepDraft&&!fork&&!c.project&&active===c&&!sent.isConnected){
-  await reconcileRejected(c,a)
+  await reconcileRejected(c,a,rejection)
  }
  return done
 }
-async function reconcileRejected(c,note){
+async function reconcileRejected(c,note,reason){
+ const prefix=reason+'。';
  const ticket=++switchId,revision=c.revision;
  const current=()=>ticket===switchId&&active===c&&!busy&&c.revision===revision;
- function report(text){note.textContent=text;c.status=statusEl.textContent=text}
+ function report(text){note.textContent=prefix+text;c.status=statusEl.textContent=prefix+text}
  report('本条未发送，正在核对最新记录…');
  try{
   // Never reuse a prefetch that may predate the rejected submission.
@@ -1165,7 +1182,7 @@ async function reconcileRejected(c,note){
   }
   const fresh=buildHistory({key:c.id,title:c.button.textContent},c.button,data);
   fresh.draft=box.value;fresh.model=sel.value;fresh.effort=effort.value;
-  fresh.status='已同步最新记录。本条未发送，请核对后再发送。';
+  fresh.status=prefix+'已同步最新记录。本条未发送，请核对后再发送。';
   const start=box.selectionStart,end=box.selectionEnd,top=box.scrollTop;
   remember(c.id,{chat:fresh,time:Date.now()});
   displayHistory(fresh,c.button,false);
