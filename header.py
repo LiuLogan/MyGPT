@@ -161,9 +161,17 @@ async def handle(req):
     if match or path=='/upload':return await files(req,path,headers,match)
     body_limit=MAX_MESSAGE_BYTES if path in ('/work','/queue','/steer') else 45000
     if req.method=='POST' and (not req.content_length or req.content_length>body_limit):raise web.HTTPBadRequest()
-    if req.method=='POST' and path in ('/work','/answer','/queue','/steer','/status','/stop','/resume'):
+    if req.method=='POST' and path in ('/interrupt-active','/work','/answer','/queue','/steer','/status','/stop','/resume'):
         if (req.headers.getall('Origin',[])!=[origin] or req.content_type!='application/json'
             or req.headers.get('Sec-Fetch-Site')!='same-origin' or req.headers.get('X-Codex-Intent')!='desktop-turn'):raise web.HTTPForbidden()
+        if path=='/interrupt-active':
+            try:
+                body=await req.json()
+                key,turn=body['key'],body['turn']
+                if not re.fullmatch('[a-f0-9]{64}',key) or not re.fullmatch('[a-f0-9-]{36}',turn):raise ValueError()
+            except (KeyError,ValueError,TypeError):raise web.HTTPBadRequest()
+            result=await request('history',key=key,page={'interrupt':turn})
+            return web.json_response(result,headers=headers,status=200 if result.get('requested') else 409)
         if path in ('/status','/stop','/resume','/queue','/steer'):
             try:
                 body=await req.json()

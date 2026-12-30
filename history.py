@@ -83,7 +83,27 @@ def progress_items(turn):
             if x['type']=='agentMessage' and x.get('phase')=='commentary'
             and not x.get('questions') and x.get('text','').strip()]
 
-def activity(tid):
+def runtime(p,tid,turn_id,latest=None):
+    """Only trust final status for the same turn on an idle server."""
+    from pathlib import Path
+    if latest is None:
+        rows=rpc(p,'thread/turns/list',dict(threadId=tid,limit=1,itemsView='full',deferImages=True),71)['data']
+        latest=rows[0] if rows else None
+    if not latest or latest['id']!=turn_id:return 'unknown'
+    thread=rpc(p,'thread/read',dict(threadId=tid,includeTurns=False),72)['thread']
+    if thread['id']!=tid:return 'unknown'
+    state=thread['status']['type']
+    if state=='active':
+        if latest['status']!='inProgress':return 'unknown'
+        return 'tool' if any(x.get('status')=='inProgress' for x in latest.get('items',[])) else 'active'
+    if state=='notLoaded':
+        if (Path.home()/'.codex/thread-writer-locks'/(tid+'.lock')).exists():return 'external'
+    elif state!='idle':return 'unknown'
+    if latest['status'] not in ('completed','failed','interrupted'):return 'unknown'
+    if rpc(p,'thread/queue/list',dict(threadId=tid,limit=1),73)['data']:return 'queued'
+    return 'settled'
+
+def activity(tid,p=None,server_turn=None):
     import sqlite3
     from pathlib import Path
     from contextlib import closing
@@ -94,7 +114,9 @@ def activity(tid):
         turn,status=latest
         rows=db.execute("SELECT item_json FROM thread_items WHERE thread_id=? AND turn_id=? AND item_type='agentMessage' ORDER BY rollout_ordinal",(tid,turn))
         messages=[json.loads(row[0]) for row in rows]
-    return dict(turn=turn,running=status=='inProgress',progress=progress_items(dict(items=messages)))
+    if status!='inProgress':return dict(turn=turn,running=False)
+    state=runtime(p,tid,turn,server_turn) if p else 'unknown'
+    return dict(turn=turn,running=state!='settled',state=state,progress=progress_items(dict(items=messages)))
 
 class HistoryReader:
     """Used on one worker thread. Revalidate account membership on every read."""
@@ -127,7 +149,14 @@ class HistoryReader:
                 return dict(items=[item for _,item in allowed],projects=list(projects.values()))
             for tid,item in allowed:
                 if item['key']!=key:continue
-                if page=='live' and not item['archived']:return activity(tid)
+                if page=='live' and not item['archived']:return activity(tid,p)
+                if isinstance(page,dict) and 'interrupt' in page:
+                    if item['archived']:return dict(error='denied')
+                    live=activity(tid,p)
+                    if live.get('turn')!=page['interrupt'] or live.get('state') not in ('active','tool'):
+                        return dict(error='changed')
+                    rpc(p,'turn/interrupt',dict(threadId=tid,turnId=live['turn']),74)
+                    return dict(requested=True)
                 cursor=None
                 if page:
                     bound,cursor=self.pages.get(page,(None,None))
@@ -145,9 +174,11 @@ class HistoryReader:
                     self.pages[new_page]=(tid,result['nextCursor'])
                     if len(self.pages)>512:self.pages.pop(next(iter(self.pages)))
                 meta=records[tid]
-                live=activity(tid) if not page and not rev and not item['archived'] else None
+                live=activity(tid,p,turns[-1]) if turns and not page and not rev and not item['archived'] else None
+                recovered=bool(live and live.get('state')=='settled' and turns[-1]['id']==live['turn'])
+                if recovered:rev=live['turn'];live=None
                 return dict(rows=list(messages(dict(turns=turns),not page and not item['archived'],meta.get("cwd"),key)),
-                    revision=rev,live=live,model=meta.get('model'),effort=meta.get('reasoningEffort'),older=new_page)
+                    revision=rev,recovered=recovered,live=live,model=meta.get('model'),effort=meta.get('reasoningEffort'),older=new_page)
             return dict(error='missing')
         finally:timeout.cancel()
 

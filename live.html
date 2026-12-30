@@ -746,6 +746,22 @@ function activityPanel(){
  return {node,update}
 }
 function following(c){return active===c&&near()&&!window.getSelection()?.toString()}
+function updateActivity(c,v){
+ const confirmed=['active','tool'].includes(v.state);
+ const label=({active:'Lab 正在执行',tool:'Lab 正在等待工具返回',external:'检测到其他实例的写入锁，运行状态未确认',queued:'有消息正在排队'})[v.state]||'暂时无法确认任务状态';
+ c.status=label;
+ if(active===c)statusEl.textContent=label;
+ c.stopLive.hidden=!confirmed;
+ c.indicator.textContent=confirmed?'正在跟踪进度…':'正在重新核对…'
+}
+async function interruptActive(c){
+ if(active!==c||pendingDesktop===c||!c.live?.running||!confirm('停止这条对话当前正在执行的任务？'))return;
+ c.stopLive.disabled=true;
+ try{
+  const res=await fetch(base+'interrupt-active',{method:'POST',headers:{'Content-Type':'application/json','X-Codex-Intent':'desktop-turn'},body:JSON.stringify({key:c.id,turn:c.live.turn}),signal:AbortSignal.timeout(15000)});
+  c.stopLive.textContent=res.ok?'已请求停止，等待确认':'状态已变化，请重新打开核对'
+ }catch{c.stopLive.textContent='停止结果未确认，请重新打开核对'}
+}
 function watchActivity(c){
  if(!c.live?.running||c.watching)return;
  c.watching=true;
@@ -757,14 +773,17 @@ function watchActivity(c){
     if(active!==c){c.watching=false;return}
     const follow=following(c);
     if(v.turn===c.live.turn)for(const item of v.progress||[])c.panel.update(item);
+    if(typeof v.running!=='boolean')throw Error();
     if(!v.running||v.turn!==c.live.turn){
+     c.stopLive.remove();
      c.button.removeAttribute('data-running');c.live.running=false;c.watching=false;c.indicator.remove();
      c.status='桌面任务状态已更新，点击对话标题查看';statusEl.textContent=c.status;
      if(follow&&!c.node.querySelector('.prompt input:enabled'))await openHistory(c.item,c.button);
      return
     }
+    updateActivity(c,v);
     if(follow)bottom()
-   }catch{c.indicator.textContent='正在重新获取进度'}
+   }catch{updateActivity(c,{})}
   }
   setTimeout(check,1600)
  };
@@ -798,12 +817,14 @@ function buildHistory(item,button,data){
  };
  prepend(data.rows);
  if(data.rows.some(row=>row.role==='question'&&row.active))button.dataset.wait='true';else button.removeAttribute('data-wait');
+ if(data.recovered)c.status='已确认上一轮结束，可以继续发送';
  if(!data.live?.running)button.removeAttribute('data-running');
  if(data.live?.running){
   c.button.dataset.running='true';c.item=item;c.live=data.live;c.panel=activityPanel();
   for(const part of c.live.progress||[])c.panel.update(part);
   c.indicator=el('div','正在思考');c.indicator.className='thinking';
-  c.node.append(c.panel.node,c.indicator);c.status='桌面 Codex · 执行中'
+  c.stopLive=el('button','停止当前任务');c.stopLive.onclick=()=>interruptActive(c);
+  c.node.append(c.panel.node,c.indicator,c.stopLive);updateActivity(c,data.live)
  }
  return c
 }
@@ -962,6 +983,7 @@ const rejectionReasons=new Map(Object.entries({
  history_missing:'本机还没有这条对话的轮次记录',
  history_unknown:'本机记录中的上一轮状态无法确认',
  history_pending:'本机记录显示上一轮尚未结束',
+ external_pending:'检测到写入锁，暂时无法确认上一轮是否结束',
  revision_mismatch:'网页记录的最后一轮与服务器不同',
  thread_active:'Codex 报告这条对话有任务正在运行',
  queue_pending:'Codex 队列里已有待处理消息',

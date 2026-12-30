@@ -12,12 +12,19 @@ def latest_turn(tid):
 
 FINAL_STATES=('completed','interrupted','failed')
 
-def check_revision(tid,expected):
+def check_revision(tid,expected,p=None):
     if not expected or expected in ('new','starting','resuming'):return 'missing_revision'
     try:row=latest_turn(tid)
     except (sqlite3.Error,OSError):return 'history_unavailable'
     if not row:return 'history_missing'
-    if row[1]=='inProgress':return 'history_pending'
+    if row[1]=='inProgress':
+        if not p:return 'history_pending'
+        if row[0]!=expected:return 'revision_mismatch'
+        from history import runtime
+        try:state=runtime(p,tid,expected)
+        except (ValueError,RuntimeError,OSError,KeyError):return 'history_unavailable'
+        return {'settled':None,'active':'thread_active','tool':'thread_active',
+                'queued':'queue_pending','external':'external_pending'}.get(state,'history_unknown')
     if row[1] not in FINAL_STATES or not row[0]:return 'history_unknown'
     if row[0]!=expected:return 'revision_mismatch'
     return None
@@ -183,7 +190,7 @@ def run(d):
         creating=d.get('revision')=='new'
         if not independent and not tid:return emit(error='changed',reason='thread_missing')
         if not creating:
-            reason=check_revision(tid,d['revision'])
+            reason=check_revision(tid,d['revision'],p)
             if reason:return emit(error='changed',reason=reason)
         models=rpc(p,'model/list',{},5)['data']
         if not any(m['model']==d['model'] and not m.get('hidden') and any(e['reasoningEffort']==d['effort'] for e in m['supportedReasoningEfforts']) for m in models):
@@ -197,7 +204,7 @@ def run(d):
         try:
             if branching:
                 import hashlib
-                reason=check_revision(tid,d['revision'])
+                reason=check_revision(tid,d['revision'],p)
                 if reason:return emit(error='changed',reason=reason)
                 info=rpc(p,'thread/fork',dict(threadId=tid,lastTurnId=d['revision'],model=d['model'],
                     cwd=thread['cwd'],excludeTurns=True,sandbox='danger-full-access',approvalPolicy='on-request'),7)
@@ -218,7 +225,7 @@ def run(d):
         if info['thread']['status']['type']=='active':
             return emit(error='changed',reason='thread_active')
         if not creating and not branching:
-            reason=check_revision(tid,d['revision'])
+            reason=check_revision(tid,d['revision'],p)
             if reason:return emit(error='changed',reason=reason)
         params=dict(threadId=tid,input=user_input(d),model=d['model'],effort=d['effort'])
         p.stdin.write(json.dumps(dict(id=8,method='turn/start',params=params)).encode()+b'\n')
