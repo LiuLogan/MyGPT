@@ -20,6 +20,8 @@ if __name__=='__main__':
             server.wait()
             os._exit(1)
         threading.Thread(target=monitor,daemon=True).start()
+        from shared_desktop import watch
+        threading.Thread(target=watch,daemon=True).start()
         quota.serve()
     finally:
         server.terminate()

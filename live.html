@@ -796,7 +796,7 @@ function watchActivity(c){
 }
 function buildHistory(item,button,data){
  const c={id:item.key,button,node:el('div'),history:true,draft:drafts.get(item.key)||'',top:null,revision:data.revision,model:data.model,effort:data.effort};
- c.status=data.external?'正式对话 · 只读，请新建工作对话测试':c.revision?'完整权限 · 发送时核对模型和推理深度':item.archived?'已归档 · 只读':'任务运行中或状态未确认 · 完成后重新点击对话';
+ c.status=data.external?'正式对话 · 只读，请新建工作对话测试':c.revision?'发送时核对权限、模型和推理深度':item.archived?'已归档 · 只读':'任务运行中或状态未确认 · 完成后重新点击对话';
  const earlier=el('button','加载更早的消息 ↑'),body=el('div');
  c.node.append(el('small',item.title),earlier,body);
  let older=data.older;
@@ -836,7 +836,7 @@ function buildHistory(item,button,data){
 function displayHistory(c,button,updateQuota=true){
  c.button=button;show(c,updateQuota);
  document.querySelector('form').hidden=!c.revision;
- if(c.revision)$('mode').textContent='本地电脑 · 完整权限';
+ if(c.revision)$('mode').textContent='本地电脑 · 工作对话';
  watchActivity(c);
  if(c.top===null)bottom()
 }
@@ -1104,6 +1104,9 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
    report('正在发送排队消息');controls();if(follow)bottom();continue
   }
   c.jobMode=m.control;
+  if(m.control==='direct'&&active===c&&m.access){
+   $('mode').textContent=m.access==='readOnly'?'本地电脑 · 文件只读':'本地电脑 · 完整权限';
+  }
   if(m.threadKey){
    const old=c.id;
    if(active===c)sessionStorage.setItem('labChat',m.threadKey);

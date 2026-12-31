@@ -5,6 +5,18 @@ import desktop_turn as turn
 
 
 class Rejections(unittest.TestCase):
+    def test_desktop_policy_only_on_resume(self):
+        info = dict(thread=dict(id='a'), sandbox=dict(type='readOnly'), approvalPolicy='never')
+        self.assertEqual(turn.verified_access(info, 'a', True), 'readOnly')
+        self.assertIsNone(turn.verified_access(info, 'a', False))
+        self.assertIsNone(turn.verified_access(info, 'b', True))
+        info['sandbox']['type'] = 'dangerFullAccess'
+        self.assertIsNone(turn.verified_access(info, 'a', True))
+        info['approvalPolicy'] = 'on-request'
+        self.assertEqual(turn.verified_access(info, 'a', False), 'full')
+        info['sandbox']['type'] = 'unknown'
+        self.assertIsNone(turn.verified_access(info, 'a', True))
+
     def test_revision(self):
         for row, expected in [
             (None,'history_missing'),

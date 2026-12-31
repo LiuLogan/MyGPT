@@ -34,6 +34,18 @@ def revision(tid):
     if not row or row[1] not in FINAL_STATES:return None
     return row[0]
 
+def verified_access(info, tid, resuming):
+    if not tid or info.get('thread', {}).get('id') != tid:
+        return None
+    policy = ((info.get('sandbox') or {}).get('type'), info.get('approvalPolicy'))
+    if policy == ('dangerFullAccess', 'on-request'):
+        return 'full'
+    # An already loaded desktop thread keeps its own sandbox on resume.
+    # Keep that restriction, without overriding it in turn/start.
+    if resuming and policy == ('readOnly', 'never'):
+        return 'readOnly'
+    return None
+
 def emit(**data):
     print(json.dumps(data),flush=True)
 
@@ -220,7 +232,8 @@ def run(d):
         except ValueError as exc:
             if not creating and not branching and 'already has an active writer' in str(exc):return via_owner(p,tid,d)
             return emit(error='resume')
-        if info['thread']['id']!=tid or info['sandbox']['type']!='dangerFullAccess' or info['approvalPolicy']!='on-request':
+        access=verified_access(info,tid,not creating and not branching)
+        if not access:
             return emit(error='policy')
         if info['thread']['status']['type']=='active':
             return emit(error='changed',reason='thread_active')
@@ -262,7 +275,7 @@ def run(d):
                 if '--control' in sys.argv:
                     d['_direct']=turn
                     listen(d,p,tid)
-                    emit(control='direct')
+                    emit(control='direct',access=access)
                 continue
             k=msg.get('method')
             v=msg.get('params',{})
