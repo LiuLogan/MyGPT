@@ -45,4 +45,33 @@ class TestBinding(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await c.post(url+'end',headers=h,data='end')).status,204)
                 self.assertEqual((await c.get(url+'models',headers=h)).status,401)
 
+    async def test_second_browser(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(binding,'root',Path(d)):
+            binding.save('session','primary',None)
+            binding.save('test-pair','t'*43,900)
+            app=header.web.Application()
+            app.router.add_route('*','/{path:.*}',header.handle)
+            async with TestClient(TestServer(app)) as c:
+                h={'Host':'localhost','Origin':'https://localhost'}
+                owner=dict(h,Cookie=binding.cookie+'=primary')
+                url='/codex-lab/'
+                async def claim(headers):
+                    return await c.post(url+'claim',headers=headers,data='t'*43)
+                async def models(headers):
+                    return (await c.get(url+'models',headers=headers)).status
+                self.assertEqual((await claim(owner)).status,403)
+                response=await claim(h)
+                self.assertEqual(response.status,204)
+                self.assertEqual(int(response.cookies[binding.cookie]['max-age']),43200)
+                test=dict(h,Cookie=binding.cookie+'='+response.cookies[binding.cookie].value)
+                self.assertEqual((await claim(h)).status,403)
+                self.assertEqual(await models(test),200)
+                self.assertEqual(await models(owner),200)
+                with patch('binding.time.time',return_value=10**10):
+                    self.assertEqual(await models(test),401)
+                    self.assertEqual(await models(owner),200)
+                self.assertEqual((await c.post(url+'end',headers=test,data='logout')).status,204)
+                self.assertEqual(await models(test),401)
+                self.assertEqual(await models(owner),200)
+
 if __name__=='__main__':unittest.main()

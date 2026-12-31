@@ -1,4 +1,4 @@
-"""One browser, one 15-minute pairing link. Only hashes survive a restart."""
+"""Primary browser and one independently expiring test browser. Only hashes survive a restart."""
 import hashlib, json, secrets, time
 from pathlib import Path
 from aiohttp import web
@@ -19,6 +19,13 @@ def valid(name,value):
         expected,deadline=json.loads((root/name).read_text())
         return ((name=="session" and deadline is None) or time.time()<deadline) and secrets.compare_digest(digest(value),expected)
     except (OSError,ValueError,TypeError):return False
+
+def revoke_test():
+    for name in ('test-pair','test-session'):(root/name).unlink(missing_ok=True)
+
+def authorized(req):
+    raw=req.cookies.get(cookie)
+    return valid('session',raw) or valid('test-session',raw)
 
 def revoke():
     for name in ('pair','session','legacy'):(root/name).unlink(missing_ok=True)
@@ -41,26 +48,37 @@ async def access(req,path,origin,headers):
             raise web.HTTPForbidden()
         res=web.Response(status=204,headers=headers)
         if path=='/claim':
-            if req.content_length!=43 or not valid('pair',await req.text()):raise web.HTTPForbidden()
-            (root/'legacy').unlink(missing_ok=True)
-            (root/'pair').unlink()
+            if req.content_length!=43:raise web.HTTPForbidden()
+            token=await req.text()
+            test=valid('test-pair',token)
+            if test:
+                if valid('session',req.cookies.get(cookie)) or req.cookies.get('__Host-codex-trial'):
+                    raise web.HTTPForbidden()
+                (root/'test-pair').unlink()
+            else:
+                if not valid('pair',token):raise web.HTTPForbidden()
+                (root/'legacy').unlink(missing_ok=True)
+                (root/'pair').unlink()
             raw=secrets.token_urlsafe(32)
-            save('session',raw,43200)
-            res.set_cookie(cookie,raw,secure=True,httponly=True,samesite='Strict',max_age=43200,path='/')
+            lifetime=43200
+            save('test-session' if test else 'session',raw,lifetime)
+            res.set_cookie(cookie,raw,secure=True,httponly=True,samesite='Strict',max_age=lifetime,path='/')
         else:
-            if not valid('session',req.cookies.get(cookie)):raise web.HTTPUnauthorized()
-            revoke()
+            if valid('test-session',req.cookies.get(cookie)):revoke_test()
+            elif valid('session',req.cookies.get(cookie)):revoke()
+            else:raise web.HTTPUnauthorized()
             res.set_cookie(cookie,'',secure=True,httponly=True,samesite='Strict',max_age=0,path='/')
         return res
-    if not valid('session',req.cookies.get(cookie)):raise web.HTTPUnauthorized()
+    if not authorized(req):raise web.HTTPUnauthorized()
 
 if __name__=='__main__':
     import sys
-    if sys.argv[1]=='pair':
+    if sys.argv[1] in ('pair','test-pair'):
         raw=secrets.token_urlsafe(32)
-        save('pair',raw,900)
+        save(sys.argv[1],raw,900)
         print('https://'+sys.argv[2]+'/codex-lab/pair#'+raw)
-    elif sys.argv[1]=='revoke':revoke()
+    elif sys.argv[1]=='revoke':revoke();revoke_test()
+    elif sys.argv[1]=='test-revoke':revoke_test()
 
 async def legacy_valid(token,host,invocation):
     import asyncio,re
