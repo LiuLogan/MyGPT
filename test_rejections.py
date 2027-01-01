@@ -12,6 +12,9 @@ class Rejections(unittest.TestCase):
         self.assertIsNone(turn.verified_access(info, 'b', True))
         info['sandbox']['type'] = 'dangerFullAccess'
         self.assertIsNone(turn.verified_access(info, 'a', True))
+        self.assertEqual(turn.verified_access(info, 'a', True, already_loaded=True), 'full')
+        self.assertIsNone(turn.verified_access(info, 'a', False, already_loaded=True))
+        self.assertIsNone(turn.verified_access(info, 'b', True, already_loaded=True))
         info['approvalPolicy'] = 'on-request'
         self.assertEqual(turn.verified_access(info, 'a', False), 'full')
         info['sandbox']['type'] = 'unknown'
@@ -47,7 +50,7 @@ class Rejections(unittest.TestCase):
             emit.assert_called_once_with(error='changed',reason='thread_missing')
         thread=dict(id='id',cwd='.',status={'type':'active'})
         responses=[{'data':[dict(model='test',supportedReasoningEfforts=[dict(reasoningEffort='low')])]},
-                   dict(thread=thread),dict(thread=thread,sandbox={'type':'dangerFullAccess'},approvalPolicy='on-request')]
+                   dict(thread=thread),dict(data=['id']),dict(thread=thread,sandbox={'type':'dangerFullAccess'},approvalPolicy='never')]
         with patch.object(turn,'start',return_value=Mock()) as start, patch.object(turn,'index',return_value=[('id',dict(key='test',archived=False))]), patch.object(turn,'latest_turn',return_value=('a','completed')), patch.object(turn,'rpc',side_effect=responses), patch.object(turn,'emit') as emit:
             turn.run(d)
             emit.assert_called_once_with(error='changed',reason='thread_active')

@@ -34,7 +34,7 @@ def revision(tid):
     if not row or row[1] not in FINAL_STATES:return None
     return row[0]
 
-def verified_access(info, tid, resuming):
+def verified_access(info, tid, resuming, *, already_loaded=False):
     if not tid or info.get('thread', {}).get('id') != tid:
         return None
     policy = ((info.get('sandbox') or {}).get('type'), info.get('approvalPolicy'))
@@ -44,6 +44,8 @@ def verified_access(info, tid, resuming):
     # Keep that restriction, without overriding it in turn/start.
     if resuming and policy == ('readOnly', 'never'):
         return 'readOnly'
+    if resuming and already_loaded and policy == ('dangerFullAccess', 'never'):
+        return 'full'
     return None
 
 def emit(**data):
@@ -213,6 +215,7 @@ def run(d):
         else:thread=rpc(p,'thread/read',dict(threadId=tid,includeTurns=False),6)['thread']
         if thread['id']!=tid or not os.path.isdir(thread['cwd']):return emit(error='directory')
         d['_workspace']=thread['cwd']
+        already_loaded=False
         try:
             if branching:
                 import hashlib
@@ -228,11 +231,15 @@ def run(d):
                 info=rpc(p,'thread/start',dict(model=d['model'],cwd=thread['cwd'],historyMode='paginated',ephemeral=False,sandbox='danger-full-access',approvalPolicy='on-request'),7)
                 tid=info['thread']['id']
                 emit(control='created',threadKey=hashlib.sha256(tid.encode()).hexdigest())
-            else:info=rpc(p,'thread/resume',dict(threadId=tid,model=d['model'],cwd=thread['cwd'],sandbox='danger-full-access',approvalPolicy='on-request',excludeTurns=True),7)
+            else:
+                # Never request unattended execution. Only inherit an existing
+                # session's policy when this server already holds the thread.
+                already_loaded=tid in rpc(p,'thread/loaded/list',{},61)['data']
+                info=rpc(p,'thread/resume',dict(threadId=tid,model=d['model'],cwd=thread['cwd'],sandbox='danger-full-access',approvalPolicy='on-request',excludeTurns=True),7)
         except ValueError as exc:
             if not creating and not branching and 'already has an active writer' in str(exc):return via_owner(p,tid,d)
             return emit(error='resume')
-        access=verified_access(info,tid,not creating and not branching)
+        access=verified_access(info,tid,not creating and not branching,already_loaded=already_loaded)
         if not access:
             return emit(error='policy')
         if info['thread']['status']['type']=='active':
