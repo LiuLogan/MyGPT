@@ -51,7 +51,7 @@ def execute(d):
 
 def run_one(d):
     try:
-        with subprocess.Popen([sys.executable,'-X','utf8',str(pathlib.Path(__file__).with_name('desktop_turn.py')),'--progress','--control'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW) as child:
+        with subprocess.Popen([sys.executable,'-X','utf8',str(pathlib.Path(__file__).with_name('desktop_turn.py')),'--progress','--control'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as child:
             timer=threading.Timer(3600,child.kill)
             timer.start()
             try:
@@ -146,9 +146,13 @@ def dispatch(d):
     return job.get('final') or dict(delta=job['text'][d['offset']:])
 
 def serve():
-    from launch import linux
-    with subprocess.Popen(linux('header.py',*sys.argv[1:]),
-        stdin=subprocess.PIPE,stdout=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW) as server:
+    if sys.platform=='linux':
+        command=[sys.executable,'-u',str(pathlib.Path(__file__).with_name('header.py')),*sys.argv[1:]]
+    else:
+        from launch import linux
+        command=linux('header.py',*sys.argv[1:])
+    with subprocess.Popen(command,
+        stdin=subprocess.PIPE,stdout=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as server:
         from concurrent.futures import ThreadPoolExecutor
         from history import HistoryReader
         reader=HistoryReader()

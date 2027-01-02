@@ -122,16 +122,19 @@ form.dragging{outline:2px dashed var(--accent)}
 @media(min-width:761px){#reset{display:none}}
 #scroll #jump{bottom:calc(var(--footer-height,174px) + 10px)}
 #scroll #previous{bottom:calc(var(--footer-height,174px) + 56px)}
+#machine{font:inherit;font-size:14px;color:inherit;border:1px solid #8886;border-radius:9px;background:transparent;padding:6px;cursor:pointer}#machine option{color:CanvasText;background:Canvas}
 </style>
 <div id="shade"></div><nav aria-label="对话列表"><button id="close" aria-label="收起侧栏">×</button><button id="newWork" disabled>＋ 新建工作对话</button><div id="unsent"></div><small>本机 Codex <button id="reloadHistory" aria-label="刷新历史对话">↻</button></small><div id="history"></div></nav>
-<dialog id="projectDialog"><strong>选择工作目录</strong><p>默认使用独立目录。也可选择已有项目，Codex 可在其中修改文件、执行命令。</p><div id="projects"></div><button id="dismiss">取消</button></dialog><header><div><button id="toggle" aria-label="切换侧栏">☰</button><strong>Codex · 实验版</strong><small id="mode">本地电脑</small><span id="quota" role="button" tabindex="0" title="点击更新剩余额度" aria-label="点击更新 Codex 剩余额度">
+<dialog id="projectDialog"><strong>选择工作目录</strong><p>默认使用独立目录。也可选择已有项目，Codex 可在其中修改文件、执行命令。</p><div id="projects"></div><button id="dismiss">取消</button></dialog><header><div><button id="toggle" aria-label="切换侧栏">☰</button><strong><select id="machine" aria-label="工作电脑"><option value="win">Windows</option><option value="linux">Linux</option></select></strong><small id="mode">本地电脑</small><span id="quota" role="button" tabindex="0" title="点击更新剩余额度" aria-label="点击更新 Codex 剩余额度">
 <label>5 小时<progress id="q300" aria-label="5 小时剩余额度" max="100" value="0"></progress><b>—</b></label>
 <label>本周<progress id="q10080" aria-label="每周剩余额度" max="100" value="0"></progress><b>—</b></label>
 </span><button id="reset" disabled>新对话</button><button id="exit">退出</button></div></header>
 <main id="scroll"><div id="messages"></div><button id="previous" title="上一条提问" aria-label="上一条提问" hidden>↑</button><button id="jump" hidden>↓ 最新</button></main>
 <footer><div id="status">正在加载工作对话…</div><form hidden><button type="button" id="directory" hidden>独立目录 ▾</button><input id="picker" type="file" multiple hidden><div id="files"></div><div id="attachmentHint" hidden></div><textarea rows="2" maxlength="100000" id="box" placeholder="输入消息，Shift + Enter 换行"></textarea><div class="tools"><button type="button" id="attach" hidden aria-label="上传附件" title="上传文件或粘贴截图">＋</button><select id="model" aria-label="模型"></select><select id="effort" aria-label="推理深度" disabled></select><span id="queueHint" hidden></span><button id="steer" type="button" title="补充当前任务的指令" hidden>引导</button><button id="queue" type="button" title="本轮完成后发送（Enter）" hidden>排队</button><button id="stop" type="button" aria-label="停止生成" title="停止生成" hidden>■</button><button id="send"  aria-label="发送" disabled>↑</button></div></form></footer>
 <script nonce="NONCE_VALUE">
-const $=id=>document.getElementById(id),base='/codex-lab/',statusEl=$('status');
+const machine=sessionStorage.getItem('labMachine')==='linux'?'linux':'win';
+const isLinux=machine==='linux',scope=isLinux?'linux:':'';
+const $=id=>document.getElementById(id),base=isLinux?'/codex-lab/linux/':'/codex-lab/',statusEl=$('status');
 function el(tag,text=''){const e=document.createElement(tag);e.textContent=text;return e}
 function copy(text,icon=false,label='复制整条回复'){
  const b=el('button');b.className='copy';b.type='button';
@@ -691,7 +694,7 @@ function show(c,updateQuota=true){
  if(c!==active)abortImageRead();
  if(active){if(active.history)drafts.set(active.id,box.value);active.draft=box.value;active.model=sel.value;active.effort=effort.value;active.top=near()?null:feed.scrollTop;active.button.removeAttribute('aria-current')}
  active=c;displayFiles();controls();
- $('mode').textContent='本地电脑 · 工作对话';
+ $('mode').textContent='工作对话';
  if(updateQuota){clearTimeout(quotaTimer);quotaTimer=setTimeout(refreshQuota,120)}
  document.querySelector('form').hidden=!c.revision;
  c.button.setAttribute('aria-current','true');
@@ -701,7 +704,7 @@ function show(c,updateQuota=true){
  statusEl.textContent=c.status||(busy?'其他对话正在回复':'');
  if(c.top===null)bottom();else feed.scrollTop=c.top;
  if(mobile.matches)sidebar(false);
- sessionStorage.setItem('labChat',c.id)
+ sessionStorage.setItem(scope+'labChat',c.id)
 }
 function add(node){if(!active)return;active.node.append(node);bottom()}
 let pendingDesktop;
@@ -836,7 +839,7 @@ function buildHistory(item,button,data){
 function displayHistory(c,button,updateQuota=true){
  c.button=button;show(c,updateQuota);
  document.querySelector('form').hidden=!c.revision;
- if(c.revision)$('mode').textContent='本地电脑 · 工作对话';
+ if(c.revision)$('mode').textContent='工作对话';
  watchActivity(c);
  if(c.top===null)bottom()
 }
@@ -965,7 +968,7 @@ async function refreshQuota(){
 $('quota').onclick=refreshQuota;
 $('quota').onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();refreshQuota()}};
 $('reset').onclick=()=>$('newWork').click();
-$('exit').onclick=async()=>{const r=await fetch(base+'end',{method:'POST',body:'logout'}); if(r.ok||r.status===401)location.reload();else statusEl.textContent='退出失败';};
+$('exit').onclick=async()=>{const r=await fetch('/codex-lab/end',{method:'POST',body:'logout'}); if(r.ok||r.status===401)location.reload();else statusEl.textContent='退出失败';};
 function settingsName(model,level){
  const option=[...sel.options].find(o=>o.value===model);
  return (option?.text||model)+(level?' · '+(labels[level]||level):'')
@@ -1004,7 +1007,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
  if(attached.some(f=>!f.token)){statusEl.textContent=attached.some(f=>f.error)?'请重试或移除失败的附件':'请等待文件上传完成';return false}
  if(c.history){
   c.button.removeAttribute('data-wait');pendingDesktop=c;c.jobId=resumeId||crypto.randomUUID();c.jobMode='starting';c.step=0;c.guiding=null;c.waiting=0;
-  sessionStorage.setItem('labPending',c.jobId);c.button.dataset.running='true';
+  sessionStorage.setItem(scope+'labPending',c.jobId);c.button.dataset.running='true';
   c.finished=new Promise(resolve=>c.finish=resolve);
  }
  const report=t=>{c.status=t;if(c===active)statusEl.textContent=t};
@@ -1105,11 +1108,11 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
   }
   c.jobMode=m.control;
   if(m.control==='direct'&&active===c&&m.access){
-   $('mode').textContent=m.access==='readOnly'?'本地电脑 · 文件只读':'本地电脑 · 完整权限';
+   $('mode').textContent=m.access==='readOnly'?'文件只读':'完整权限';
   }
   if(m.threadKey){
    const old=c.id;
-   if(active===c)sessionStorage.setItem('labChat',m.threadKey);
+   if(active===c)sessionStorage.setItem(scope+'labChat',m.threadKey);
    if(m.control==='forked'&&old!==m.threadKey){
     const source=c.button,title=source.textContent;
     source.removeAttribute('data-running');source.removeAttribute('aria-current');
@@ -1200,7 +1203,7 @@ async function sendMessage(text,keepDraft,resumeId=null,selectedFiles=[],fork=fa
     if(!c.history){if(c===active){if(!box.value)setDraft(text)}else if(!c.draft)c.draft=text}
    }}}
  finally{window.removeEventListener('beforeunload',warnPending);c.submitting=false;flushText(true);clearTimeout(pause);if(c.history){
-  if(done||failedBeforeStart||terminal)sessionStorage.removeItem('labPending');
+  if(done||failedBeforeStart||terminal)sessionStorage.removeItem(scope+'labPending');
   else setTimeout(()=>recoverTask(false),1800);
   c.button.removeAttribute('data-running');c.jobId=null;pendingDesktop=null;c.finish();
   if(!c.project)remember(c.id,{chat:c,time:done&&!resumeId?Date.now():0})
@@ -1238,15 +1241,15 @@ async function reconcileRejected(c,note,reason){
  }
 }
 async function recoverTask(reload){
- const id=sessionStorage.getItem('labPending');
+ const id=sessionStorage.getItem(scope+'labPending');
  if(!id||busy||!navigator.onLine)return;
  try{
   const res=await jobRequest('status',id);
   if(!res.ok)throw Error();
   const state=await res.json();
-  if(sessionStorage.getItem('labPending')!==id||busy)return;
+  if(sessionStorage.getItem(scope+'labPending')!==id||busy)return;
   if(state.error){
-   sessionStorage.removeItem('labPending');
+   sessionStorage.removeItem(scope+'labPending');
    const msg='未找到对应任务，无法确认是否送达。请核对最后一条消息，未自动重发。';
    if(reload&&!active&&/^[a-f0-9]{64}$/.test(lastKey||'')){
     const b=[...historyPane.children].find(b=>b.dataset.key===lastKey)||el('button','上次对话');
@@ -1258,7 +1261,7 @@ async function recoverTask(reload){
   const button=[...historyPane.children].find(b=>b.dataset.key===state.key)||el('button','恢复工作对话');
   if(!button.isConnected)historyPane.prepend(button);
   if(!state.running){
-   sessionStorage.removeItem('labPending');
+   sessionStorage.removeItem(scope+'labPending');
    if(reload||active?.id===state.key){
     recent.delete(state.key);await openHistory({key:state.key,title:button.textContent},button);
     if(active?.id===state.key)for(const text of state.unsent||[])active.node.append(el('p','未发送 · '+text))
@@ -1275,21 +1278,35 @@ async function recoverTask(reload){
 window.addEventListener('online',()=>recoverTask(false));
 window.addEventListener('pagehide',()=>{cacheEpoch++;recent.clear();drafts.clear();msgs.replaceChildren();setDraft('')});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 // Fetch the last conversation alongside the model catalog and index. No stored message content.
-const lastKey=sessionStorage.getItem('labChat');
-const restoring=/^[a-f0-9]{64}$/.test(lastKey||'')&&!sessionStorage.getItem('labPending');
+$('machine').value=machine;
+$('machine').onchange=e=>{
+ const next=e.target.value;
+ e.target.value=machine;
+ if(next===machine)return;
+ if(busy||sessionStorage.getItem(scope+'labPending')){
+  statusEl.textContent='任务进行中，请等回复完成后再切换电脑';return
+ }
+ if((box.value||[...drafts.values()].some(Boolean)||[...pendingFiles.values()].some(files=>files.length))&&
+    !confirm('切换电脑将清除本页未发送的草稿和附件。继续切换？'))return;
+ sessionStorage.setItem('labMachine',next);
+ location.reload();
+};
+const lastKey=sessionStorage.getItem(scope+'labChat');
+const restoring=/^[a-f0-9]{64}$/.test(lastKey||'')&&!sessionStorage.getItem(scope+'labPending');
 const catalog=fetch(base+'models',{priority:'high'});
 const firstBody=restoring?fetch(base+'history/'+lastKey,{priority:'high',cache:'no-store'})
  .then(r=>r.ok?r.json():null).catch(()=>null):null;
-const initialIndex=indexRequest(!restoring&&!sessionStorage.getItem('labPending')).catch(()=>null);
+const initialIndex=indexRequest(!restoring&&!sessionStorage.getItem(scope+'labPending')).catch(()=>null);
 catalog.then(async r=>{
- if(!r.ok)throw Error(r.status===401?'请在已绑定的浏览器中打开，或授权已过期。':'服务暂不可用');
+ if(!r.ok)throw Error(r.status===401?'请在已绑定的浏览器中打开，或授权已过期。':isLinux?'Linux 未连接，请重试或切回 Windows。':'服务暂不可用');
  for(const [id,info] of Object.entries(await r.json())){
  levels.set(id,info.levels||['low']);sel.add(new Option(info.name||info,id))
  }
  if([...sel.options].some(o=>o.value==='gpt-5.6-luna'))sel.value='gpt-5.6-luna';
+ if(isLinux&&!(await initialIndex)?.ok)throw Error('Linux 无法读取对话。请刷新重试或切回 Windows。');
  ready=true;lock(false);sidebar(!mobile.matches);
  const listing=initialIndex.then(r=>listHistory(r,restoring?lastKey:null));
- if(sessionStorage.getItem('labPending')){
+ if(sessionStorage.getItem(scope+'labPending')){
   await recoverTask(true);
   if(active)return
  }else if(restoring){

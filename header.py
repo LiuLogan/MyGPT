@@ -146,7 +146,11 @@ async def handle(req):
     received=time.monotonic()
     headers={'Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'}
     if req.host not in (host,host+':443') or req.query_string:raise web.HTTPForbidden()
-    path=req.path.removeprefix('/codex-lab')
+    if '--linux-api' in sys.argv:
+        path=req.path.removeprefix('/codex-lab/linux')
+        if path in ('','/','/pair','/claim','/end'):raise web.HTTPNotFound()
+    else:
+        path=req.path.removeprefix('/codex-lab')
     if path in ('','/') and req.method=='GET':
         nonce=secrets.token_urlsafe(20)
         headers['Content-Security-Policy']=f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"

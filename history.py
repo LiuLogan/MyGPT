@@ -1,6 +1,6 @@
 """Only interactive threads visible to this Codex account. Never resume tasks."""
 import json, re, sys, hashlib
-from reader import start,rpc
+from reader import codex_root, start,rpc
 
 def clean(text):
     text=re.sub(r'!\[[^\]]*\]\([^)]+\)','[图片未包含]',text)
@@ -97,7 +97,7 @@ def runtime(p,tid,turn_id,latest=None):
         if latest['status']!='inProgress':return 'unknown'
         return 'tool' if any(x.get('status')=='inProgress' for x in latest.get('items',[])) else 'active'
     if state=='notLoaded':
-        if (Path.home()/'.codex/thread-writer-locks'/(tid+'.lock')).exists():return 'external'
+        if (codex_root()/'thread-writer-locks'/(tid+'.lock')).exists():return 'external'
     elif state!='idle':return 'unknown'
     if latest['status'] not in ('completed','failed','interrupted'):return 'unknown'
     if rpc(p,'thread/queue/list',dict(threadId=tid,limit=1),73)['data']:return 'queued'
@@ -107,7 +107,7 @@ def activity(tid,p=None,server_turn=None):
     import sqlite3
     from pathlib import Path
     from contextlib import closing
-    path=Path.home()/'.codex/thread_history_1.sqlite'
+    path=codex_root()/'thread_history_1.sqlite'
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
         latest=db.execute('SELECT turn_id,status FROM thread_turns WHERE thread_id=? ORDER BY rollout_ordinal DESC LIMIT 1',(tid,)).fetchone()
         if not latest:return dict(running=False)

@@ -42,3 +42,11 @@ Lab host 只处理本机启动请求。它通过临时的回环 WebSocket 转接
 - 独立 GPT 页面用 GPT.cmd 启动，仅本机 127.0.0.1:19478。官方已登录浏览器提供被动 DOM 和样式，客户端还原、缓存六条历史、保留本页草稿。真实历史及表格已验证，已修复隐藏正文和新标记造成的等待。cbca9ae 加入静态图形、部分 PNG 保存和本地 Mermaid，只有合成样例验证。原生附件下载、交互组件、发送、模型选择与真实增量回复未接通。流式模拟不代表官方链路打通。
 - 手机 Codex 在研究分支做了软键盘、附件栏、问题卡片、长对话定位、流式选择和重连恢复的模拟验证。尚未真机验收或部署。手机 GPT 复用响应式页面，尚未外网发布。
 - 完成上述共用验证或记录阻塞点后，处理试用中的实际阻断问题，再优先用真实 GPT 图形和附件验证这条路线的独特价值。随后验证发送与流式、模型切换及下载权限，再做手机真机回归。继续复用官方渲染，不传远程桌面画面，不额外调用模型重绘。正式替换另行确认。
+
+## Linux 电脑切换试用
+
+网页在同一个标签页记住选择。Windows 继续使用原路径。Linux 的 API 单独映射到 /codex-lab/linux/，与 Windows 共用已有的浏览器绑定。授权浏览器可以操作两台电脑。Linux 端没有新的登录或配对入口。两端分别管理任务、最近对话和文件，不迁移对话。切换会重新加载页面，未发送的草稿与附件会先提示确认。
+
+部署前确认 WSL 里 codexrelay 的官方 Linux 服务已启动，核对私有 Unix socket 路径、安装目录及对应账号。使用 root 设置 LAB_SOCKET、CODEX_HOME、LINUX_HOME、LAB_HOST 并运行 bash linux-worker.sh。该脚本安装临时 systemd 单元 codex-linux-lab 和回环 API 19469，依赖原 Lab 的 /opt/codex-relay/env 和 binding.py。使用 tailscale funnel --bg --set-path=/codex-lab/linux/ http://127.0.0.1:19469 添加同域路径。先核对未登录访问 history/index 返回 401、claim 返回 404，再更新页面。禁止对外暴露 Codex socket。
+
+这套 WSL 试验环境与生产 Lab 共用 Linux 系统用户，不是隔离的多租户环境。仅限本人可信浏览器。Linux 官方前台服务及临时单元尚不随重启恢复，重启后需重新核对 socket 并启动。回退时恢复 /opt/codex-relay/live.html.before-linux，单独移除 Linux 子路径并停止 codex-linux-lab，保留 Windows 原路由。

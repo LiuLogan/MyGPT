@@ -2,10 +2,10 @@
 import json, os, pathlib, sqlite3, sys, time
 from contextlib import closing
 from history import index, clean, cards, progress_items
-from reader import start, rpc
+from reader import codex_root, start, rpc
 
 def latest_turn(tid):
-    db=pathlib.Path.home()/'.codex/thread_history_1.sqlite'
+    db=codex_root()/'thread_history_1.sqlite'
     with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True,timeout=1)) as conn:
         row=conn.execute('SELECT turn_id,status FROM thread_turns WHERE thread_id=? ORDER BY rollout_ordinal DESC LIMIT 1',(tid,)).fetchone()
     return row
@@ -144,7 +144,7 @@ def via_owner(p,tid,d):
                 except ValueError:emit(control='owner_only')
             else:emit(control='owner_only')
         if not mine:
-            with closing(sqlite3.connect((pathlib.Path.home()/'.codex/thread_history_1.sqlite').as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+            with closing(sqlite3.connect((codex_root()/'thread_history_1.sqlite').as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
                 latest=db.execute('SELECT turn_id FROM thread_turns WHERE thread_id=? ORDER BY rollout_ordinal DESC LIMIT 1',(tid,)).fetchone()
             if not latest or latest[0]==previous:
                 if time.monotonic()-began>50:
@@ -156,7 +156,7 @@ def via_owner(p,tid,d):
                 continue
 
         if mine and revision(tid) is None:
-            with closing(sqlite3.connect((pathlib.Path.home()/'.codex/thread_history_1.sqlite').as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+            with closing(sqlite3.connect((codex_root()/'thread_history_1.sqlite').as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
                 change=db.execute("SELECT count(*),max(updated_at_ordinal) FROM thread_items WHERE thread_id=? AND turn_id=? AND item_type='agentMessage'",(tid,mine)).fetchone()
             if change==last_change:continue
             last_change=change
